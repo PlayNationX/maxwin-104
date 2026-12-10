@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:background="@color/widget_background"
+    android:padding="20dp"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <TextView
+        android:textSize="28sp"
+        android:textStyle="bold"
+        android:textColor="@color/widget_text_primary"
+        android:id="@+id/day_of_week"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="Tuesday"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentStart="true"/>
+    <TextView
+        android:textSize="16sp"
+        android:textColor="@color/widget_text_secondary"
+        android:id="@+id/formatted_date"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="December 23"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentEnd="true"/>
+    <TextView
+        android:textSize="16sp"
+        android:textColor="@color/widget_text_secondary"
+        android:id="@+id/year"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="2025"
+        android:layout_below="@+id/formatted_date"
+        android:layout_alignParentEnd="true"/>
+    <TextView
+        android:textSize="22sp"
+        android:textColor="@color/widget_text_primary"
+        android:id="@+id/summary_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:text="You have 3 tasks and 2 chores today."
+        android:layout_alignParentBottom="true"/>
+</RelativeLayout>

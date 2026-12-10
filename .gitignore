@@ -1,0 +1,18 @@
+# Keys & secrets (never commit!)
+*.jks
+*.keystore
+key.properties
+
+# Local build outputs (distributed via GitHub Releases & GitHub Pages instead)
+MAXWIN_Accommodation.apk
+*.apk
+*.aab
+homsy_app/build/
+homsy_app/.dart_tool/
+homsy_app/.flutter-plugins
+homsy_app/.flutter-plugins-dependencies
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+.idea/
