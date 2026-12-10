@@ -1,14 +1,13 @@
 class AppReleaseConfig {
   /// Semantic version matching pubspec.yaml (keep both in sync on each release).
-  static const String currentVersionName = '1.0.5';
+  static const String currentVersionName = '1.0.6';
 
   /// Integer build/versionCode matching the `+N` suffix in pubspec.yaml.
-  static const int currentBuildNumber = 3;
+  static const int currentBuildNumber = 4;
 
-  /// Optional baked-in fallback GitHub repository (`owner/repo`).
-  /// Leave blank or set your repo here once created; can also be set at runtime
-  /// in Settings -> App Updates & APK Download (synced live via Firebase).
-  static const String defaultGithubRepo = '';
+  /// Baked-in default GitHub repository (`owner/repo`).
+  /// Can also be overridden anytime in Settings -> App Updates & APK Download.
+  static const String defaultGithubRepo = 'PlayNationX/maxwin-104';
 
   static String get displayVersion => 'Version $currentVersionName+$currentBuildNumber';
 

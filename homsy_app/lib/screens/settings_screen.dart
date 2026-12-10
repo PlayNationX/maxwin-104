@@ -3981,7 +3981,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${AppReleaseConfig.displayVersion} • Flat 104 Production',
+                  '${AppReleaseConfig.displayVersion} • Flat 104 Production • OTA Ready',
                   style: const TextStyle(fontSize: 11, color: AppTheme.mutedSlate),
                 ),
                 const SizedBox(height: 10),

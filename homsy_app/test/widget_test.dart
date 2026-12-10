@@ -1231,21 +1231,21 @@ void main() {
       expect(req.url.toString(), 'https://api.github.com/repos/sabith/maxwin-104/releases/latest');
       return http.Response(
         jsonEncode({
-          'tag_name': 'v1.0.6+4',
-          'name': 'MAXWIN 104 v1.0.6',
+          'tag_name': 'v9.9.9+99',
+          'name': 'MAXWIN 104 v9.9.9',
           'body': 'Faster sync and settlement improvements',
-          'html_url': 'https://github.com/sabith/maxwin-104/releases/tag/v1.0.6+4',
+          'html_url': 'https://github.com/sabith/maxwin-104/releases/tag/v9.9.9+99',
           'assets': [
             {
               'name': 'other-debug.apk',
               'size': 90000000,
-              'browser_download_url': 'https://github.com/sabith/maxwin-104/releases/download/v1.0.6+4/other.apk',
+              'browser_download_url': 'https://github.com/sabith/maxwin-104/releases/download/v9.9.9+99/other.apk',
             },
             {
               'name': 'MAXWIN_Accommodation-release.apk',
               'size': 52428800,
               'browser_download_url':
-                  'https://github.com/sabith/maxwin-104/releases/download/v1.0.6+4/MAXWIN_Accommodation-release.apk',
+                  'https://github.com/sabith/maxwin-104/releases/download/v9.9.9+99/MAXWIN_Accommodation-release.apk',
             },
           ],
         }),
@@ -1258,7 +1258,7 @@ void main() {
       client: mockClient,
     );
     expect(res.status, UpdateCheckStatus.updateAvailable);
-    expect(res.release!.tagName, 'v1.0.6+4');
+    expect(res.release!.tagName, 'v9.9.9+99');
     expect(res.release!.apkName, 'MAXWIN_Accommodation-release.apk');
     expect(res.release!.formattedSize, '50.0 MB');
 
@@ -1300,6 +1300,6 @@ void main() {
 
     expect(find.text('Check for Updates Now'), findsOneWidget);
     expect(find.text('GitHub Repo: sabith/maxwin-104 (Edit)'), findsOneWidget);
-    expect(find.textContaining('Version 1.0.5+3'), findsWidgets);
+    expect(find.textContaining(AppReleaseConfig.displayVersion), findsWidgets);
   });
 }
