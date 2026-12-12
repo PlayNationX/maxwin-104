@@ -80,6 +80,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     if (state == AppLifecycleState.resumed) {
       // Sync immediately when returning to the app
       CloudSyncService().syncNow(widget.storage);
+      AppUpdateService.checkQuietlyIfStale(widget.storage.getSettings().githubReleaseRepo);
     }
   }
 

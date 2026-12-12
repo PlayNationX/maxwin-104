@@ -1,9 +1,5 @@
-import 'dart:convert';
-import 'dart:ui' as ui;
-import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/member.dart';
 import '../services/storage_service.dart';
@@ -11,6 +7,7 @@ import '../services/cloud_sync_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/whatsapp_helper.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/member_photo_editor.dart';
 import '../widgets/universal_image.dart';
 
 class MembersScreen extends StatefulWidget {
@@ -100,293 +97,13 @@ class _MembersScreenState extends State<MembersScreen> {
     }
   }
 
-  Future<void> _openCropDialog(String imagePath, ValueChanged<String> onCropped) async {
-    final cropKey = GlobalKey();
-    final isDark = AppTheme.isDark(context);
-    final TransformationController transformController = TransformationController();
-    double currentZoom = 1.0;
-
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dCtx) {
-        return StatefulBuilder(
-          builder: (context, setCropState) {
-            return AlertDialog(
-              backgroundColor: AppTheme.surfaceColor(context),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              title: Row(
-                children: [
-                  const Icon(Icons.crop_rotate_rounded, color: AppTheme.brightCyan),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Crop & Frame Avatar',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
-                    ),
-                  ),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Pinch or use slider to zoom. Drag to center face inside the circular frame.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 11.5, color: AppTheme.mutedSlate),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Circular Crop Viewport
-                    Center(
-                      child: Container(
-                        width: 220,
-                        height: 220,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppTheme.brightCyan, width: 3),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppTheme.brightCyan.withOpacity(0.3),
-                              blurRadius: 16,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: ClipOval(
-                          child: RepaintBoundary(
-                            key: cropKey,
-                            child: Container(
-                              width: 220,
-                              height: 220,
-                              color: isDark ? const Color(0xFF14131B) : Colors.black,
-                              child: InteractiveViewer(
-                                transformationController: transformController,
-                                minScale: 0.8,
-                                maxScale: 4.0,
-                                boundaryMargin: const EdgeInsets.all(120),
-                                onInteractionUpdate: (_) {
-                                  final scale = transformController.value.getMaxScaleOnAxis();
-                                  setCropState(() {
-                                    currentZoom = scale.clamp(1.0, 4.0);
-                                  });
-                                },
-                                child: UniversalImage(
-                                  imagePath: imagePath,
-                                  fit: BoxFit.cover,
-                                  width: 220,
-                                  height: 220,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Zoom Slider
-                    Row(
-                      children: [
-                        const Icon(Icons.zoom_out_rounded, size: 18, color: AppTheme.mutedSlate),
-                        Expanded(
-                          child: Slider(
-                            value: currentZoom.clamp(1.0, 3.5),
-                            min: 1.0,
-                            max: 3.5,
-                            activeColor: AppTheme.brightCyan,
-                            inactiveColor: isDark ? Colors.white24 : Colors.black12,
-                            onChanged: (val) {
-                              setCropState(() {
-                                currentZoom = val;
-                                final matrix = Matrix4.identity()..scale(val, val);
-                                transformController.value = matrix;
-                              });
-                            },
-                          ),
-                        ),
-                        const Icon(Icons.zoom_in_rounded, size: 18, color: AppTheme.brightCyan),
-                      ],
-                    ),
-
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () {
-                            setCropState(() {
-                              currentZoom = 1.0;
-                              transformController.value = Matrix4.identity();
-                            });
-                          },
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: const Text('Reset Frame', style: TextStyle(fontSize: 12)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dCtx),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.brightCyan,
-                    foregroundColor: Colors.black,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () async {
-                    try {
-                      final boundary = cropKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-                      if (boundary != null) {
-                        final image = await boundary.toImage(pixelRatio: 2.0);
-                        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-                        if (byteData != null) {
-                          final bytes = byteData.buffer.asUint8List();
-                          final b64 = 'data:image/png;base64,${base64Encode(bytes)}';
-                          onCropped(b64);
-                          if (dCtx.mounted) Navigator.pop(dCtx);
-                          return;
-                        }
-                      }
-                    } catch (e) {
-                      debugPrint('Crop render error: $e');
-                    }
-                    onCropped(imagePath);
-                    if (dCtx.mounted) Navigator.pop(dCtx);
-                  },
-                  child: const Text('Apply Crop', style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Future<void> _showPhotoOptionsDialog(StateSetter setModalState, String? currentPath, Function(String?) onUpdated) async {
-    final isDark = AppTheme.isDark(context);
-    final picker = ImagePicker();
-
-    await showModalBottomSheet(
-      context: context,
-      useSafeArea: true,
-      backgroundColor: AppTheme.surfaceColor(context),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (bCtx) => SafeArea(
-        minimum: const EdgeInsets.only(bottom: 24),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'Profile Picture Options',
-                style: TextStyle(
-                  fontFamily: 'Poppins',
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
-                ),
-              ),
-              const SizedBox(height: 14),
-              ListTile(
-                leading: const Icon(Icons.camera_alt_rounded, color: AppTheme.brightGreen),
-                title: const Text('Take Photo with Camera'),
-                onTap: () async {
-                  final photo = await picker.pickImage(source: ImageSource.camera, maxWidth: 800, maxHeight: 800, imageQuality: 85);
-                  if (photo != null) {
-                    Navigator.pop(bCtx);
-                    try {
-                      final bytes = await photo.readAsBytes();
-                      final b64 = 'data:image/png;base64,${base64Encode(bytes)}';
-                      await _openCropDialog(b64, (cropped) {
-                        setModalState(() => onUpdated(cropped));
-                      });
-                    } catch (_) {
-                      setModalState(() => onUpdated(photo.path));
-                    }
-                  }
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_rounded, color: AppTheme.brightBlue),
-                title: const Text('Choose from Gallery'),
-                onTap: () async {
-                  final photo = await picker.pickImage(source: ImageSource.gallery, maxWidth: 800, maxHeight: 800, imageQuality: 85);
-                  if (photo != null) {
-                    Navigator.pop(bCtx);
-                    try {
-                      final bytes = await photo.readAsBytes();
-                      final b64 = 'data:image/png;base64,${base64Encode(bytes)}';
-                      await _openCropDialog(b64, (cropped) {
-                        setModalState(() => onUpdated(cropped));
-                      });
-                    } catch (_) {
-                      setModalState(() => onUpdated(photo.path));
-                    }
-                  }
-                },
-              ),
-              if (currentPath != null && currentPath.isNotEmpty) ...[
-                ListTile(
-                  leading: const Icon(Icons.crop_rounded, color: AppTheme.brightOrange),
-                  title: const Text('Crop & Adjust Avatar Framing'),
-                  subtitle: const Text('Zoom and center face in circular frame', style: TextStyle(fontSize: 11, color: AppTheme.mutedSlate)),
-                  onTap: () async {
-                    Navigator.pop(bCtx);
-                    await _openCropDialog(currentPath, (cropped) {
-                      setModalState(() => onUpdated(cropped));
-                    });
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.delete_forever_rounded, color: AppTheme.brightRed),
-                  title: const Text('Delete Photo (Reset to Initials)', style: TextStyle(color: AppTheme.brightRed, fontWeight: FontWeight.bold)),
-                  onTap: () {
-                    Navigator.pop(bCtx);
-                    setModalState(() => onUpdated(null));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('🗑️ Photo removed. Initials restored.')),
-                    );
-                  },
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _showQuickPhotoOptions(Member m) async {
     if (!_isAdmin && _currentMember?.id != m.id) return;
-    await _showPhotoOptionsDialog(
-      setState,
-      m.photoPath,
-      (newPath) async {
-        final updated = newPath == null ? m.copyWith(clearPhoto: true) : m.copyWith(photoPath: newPath);
-        final list = _members.map((item) => item.id == m.id ? updated : item).toList();
-        await widget.storage.saveMembers(list);
-        CloudSyncService().syncNow(widget.storage, pushFirst: true);
-        _load();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(newPath == null ? 'Profile photo removed for ${m.name}' : 'Profile photo updated for ${m.name}!'),
-              backgroundColor: AppTheme.brightGreen,
-            ),
-          );
-        }
-      },
+    await MemberPhotoEditor.editAndSaveMemberPhoto(
+      context: context,
+      storage: widget.storage,
+      target: m,
+      onSaved: _load,
     );
   }
 
@@ -498,7 +215,11 @@ class _MembersScreenState extends State<MembersScreen> {
                               bottom: 0,
                               right: 0,
                               child: InkWell(
-                                onTap: () => _showPhotoOptionsDialog(setModalState, chosenPhotoPath, (path) => chosenPhotoPath = path),
+                                onTap: () => MemberPhotoEditor.showPhotoOptions(
+                                  context: context,
+                                  currentPath: chosenPhotoPath,
+                                  onUpdated: (path) => setModalState(() => chosenPhotoPath = path),
+                                ),
                                 child: Container(
                                   padding: const EdgeInsets.all(6),
                                   decoration: const BoxDecoration(
@@ -1150,9 +871,12 @@ class _MembersScreenState extends State<MembersScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            m.isViewer
-                                ? 'PIN: ${m.pin} • View-Only (Excluded from chores & budget)'
-                                : 'PIN: ${m.pin} • Room ${m.roomNumber} • Bathroom ${m.bathroomGroup} • Day Off: ${m.offDay}${m.isOnVacation ? " • Excluded" : ""}',
+                            () {
+                              final pinLabel = (_isAdmin || _currentMember?.id == m.id) ? 'PIN: ${m.pin}' : 'PIN: ••••';
+                              return m.isViewer
+                                  ? '$pinLabel • View-Only (Excluded from chores & budget)'
+                                  : '$pinLabel • Room ${m.roomNumber} • Bathroom ${m.bathroomGroup} • Day Off: ${m.offDay}${m.isOnVacation ? " • Excluded" : ""}';
+                            }(),
                             style: const TextStyle(fontSize: 11.5, color: AppTheme.mutedSlate),
                           ),
                           const SizedBox(height: 2),
@@ -1190,12 +914,18 @@ class _MembersScreenState extends State<MembersScreen> {
                 ),
                 const Divider(height: 16),
                 // Action Buttons: WhatsApp, Call, Edit, Delete
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Quick Contact Actions (Available to all)
-                    Row(
-                      children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      // Quick Contact Actions (Available to all)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                         InkWell(
                           onTap: () => _openWhatsApp(m.displayPhone, m.name),
                           borderRadius: BorderRadius.circular(8),
@@ -1243,6 +973,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     // Admin Management Buttons
                     if (_isAdmin)
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           if (!m.isViewer)
                             IconButton(
@@ -1280,15 +1011,70 @@ class _MembersScreenState extends State<MembersScreen> {
                             ),
                         ],
                       )
+                    else if (_currentMember?.id == m.id)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            onTap: () => _showQuickPhotoOptions(m),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: AppTheme.brightCyan.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppTheme.brightCyan.withOpacity(0.35)),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.camera_alt_outlined, size: 13, color: AppTheme.brightCyan),
+                                  SizedBox(width: 4),
+                                  Text('Photo', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppTheme.brightCyan)),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: () => MemberPhotoEditor.showChangePinDialog(
+                              context: context,
+                              storage: widget.storage,
+                              target: m,
+                              currentMember: _currentMember,
+                              onSaved: _load,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: AppTheme.electricPurple.withOpacity(0.14),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppTheme.electricPurple.withOpacity(0.35)),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.pin_rounded, size: 13, color: AppTheme.electricPurple),
+                                  SizedBox(width: 4),
+                                  Text('Change PIN', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppTheme.electricPurple)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
                     else
                       const Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.lock_outline_rounded, size: 14, color: AppTheme.mutedSlate),
                           SizedBox(width: 4),
                           Text('Admin Managed', style: TextStyle(fontSize: 10.5, color: AppTheme.mutedSlate)),
                         ],
                       ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),

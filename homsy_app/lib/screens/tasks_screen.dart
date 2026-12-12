@@ -126,10 +126,17 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
 
   // --- Toggle Duty Completion & Log ---
   Future<void> _toggleDuty(String dutyKey, String dutyName, Member? member) async {
-    final isDone = widget.storage.isChoreDone(_todayKey, dutyKey);
+    final isWeekly = StorageService.isWeeklyChoreKey(dutyKey);
+    final isDone = isWeekly
+        ? widget.storage.isWeeklyChoreDoneForWeek(_today, dutyKey)
+        : widget.storage.isChoreDone(_todayKey, dutyKey);
     final newDone = !isDone;
 
-    await widget.storage.setChoreDone(_todayKey, dutyKey, newDone);
+    if (isWeekly) {
+      await widget.storage.setWeeklyChoreDoneForWeek(_today, dutyKey, newDone);
+    } else {
+      await widget.storage.setChoreDone(_todayKey, dutyKey, newDone);
+    }
 
     if (newDone) {
       HapticFeedback.lightImpact();
@@ -150,7 +157,11 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
       await widget.storage.addChoreLog(log);
     } else {
       // Requirement 4: Unticking removes previous chore log entry so only active done duties are recorded
-      await widget.storage.removeChoreLogForDuty(_todayKey, dutyName);
+      if (isWeekly) {
+        await widget.storage.removeWeeklyChoreLogForDuty(_today, dutyName);
+      } else {
+        await widget.storage.removeChoreLogForDuty(_todayKey, dutyName);
+      }
     }
 
     CloudSyncService().syncNow(widget.storage, pushFirst: true);
@@ -973,7 +984,33 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 11, color: AppTheme.mutedSlate, fontWeight: FontWeight.w600)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, color: AppTheme.mutedSlate, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (isDone) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: AppTheme.brightGreen.withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: AppTheme.brightGreen.withOpacity(0.5)),
+                            ),
+                            child: const Text(
+                              'DONE',
+                              style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: AppTheme.brightGreen),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     // Requirement 19: Member name changes to bright green if duty done!
                     Text(
@@ -1000,6 +1037,23 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
               // Morphing Checkbox (locked outside Friday/Sunday for Bathrooms & Rooms)
               if (canToggle)
                 _buildMorphingCheckbox(isDone: isDone, onToggle: onToggle)
+              else if (isDone)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppTheme.brightGreen.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.brightGreen.withOpacity(0.55)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_circle_rounded, size: 13, color: AppTheme.brightGreen),
+                      SizedBox(width: 4),
+                      Text('DONE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.brightGreen)),
+                    ],
+                  ),
+                )
               else
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1512,8 +1566,8 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
 
     // Duty states
     final kitchenDone = widget.storage.isChoreDone(_todayKey, 'kitchen');
-    final bath1Done = widget.storage.isChoreDone(_todayKey, 'bath1');
-    final bath2Done = widget.storage.isChoreDone(_todayKey, 'bath2');
+    final bath1Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'bath1');
+    final bath2Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'bath2');
     final bothLaundryDone = dutiesToday.laundryMembers.isNotEmpty &&
         dutiesToday.laundryMembers.every((m) => widget.storage.isChoreDone(_todayKey, 'laundry_${m.id}'));
 
@@ -2005,7 +2059,7 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                           icon: Icons.bedroom_parent_rounded,
                           iconColor: AppTheme.royalBlue,
                           member: r1Weekly,
-                          isDone: widget.storage.isChoreDone(_todayKey, 'room1'),
+                          isDone: widget.storage.isWeeklyChoreDoneForWeek(_today, 'room1'),
                           canToggle: isFridayOrSunday,
                           onToggle: () {
                             _verifyAndToggleDuty(r1Weekly, 'room1', 'Room 1 Cleaning', () {
@@ -2025,7 +2079,7 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                           icon: Icons.bedroom_parent_rounded,
                           iconColor: AppTheme.brightCyan,
                           member: r2Weekly,
-                          isDone: widget.storage.isChoreDone(_todayKey, 'room2'),
+                          isDone: widget.storage.isWeeklyChoreDoneForWeek(_today, 'room2'),
                           canToggle: isFridayOrSunday,
                           onToggle: () {
                             _verifyAndToggleDuty(r2Weekly, 'room2', 'Room 2 Cleaning', () {
@@ -2045,7 +2099,7 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                           icon: Icons.bedroom_parent_rounded,
                           iconColor: AppTheme.electricPurple,
                           member: r3Weekly,
-                          isDone: widget.storage.isChoreDone(_todayKey, 'room3'),
+                          isDone: widget.storage.isWeeklyChoreDoneForWeek(_today, 'room3'),
                           canToggle: isFridayOrSunday,
                           onToggle: () {
                             _verifyAndToggleDuty(r3Weekly, 'room3', 'Room 3 Cleaning', () {
@@ -2242,7 +2296,7 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                                         if (hasB1) ...[
                                           Builder(builder: (context) {
                                             final b1 = duties.bathroom1Cleaner!;
-                                            final isDone = widget.storage.isChoreDone(targetDateKey, 'bath1');
+                                            final isDone = widget.storage.isWeeklyChoreDoneForWeek(targetDate, 'bath1');
                                             return Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
@@ -2272,7 +2326,7 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                                         if (hasB2) ...[
                                           Builder(builder: (context) {
                                             final b2 = duties.bathroom2Cleaner!;
-                                            final isDone = widget.storage.isChoreDone(targetDateKey, 'bath2');
+                                            final isDone = widget.storage.isWeeklyChoreDoneForWeek(targetDate, 'bath2');
                                             return Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
@@ -2314,13 +2368,50 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                                   const SizedBox(width: 6),
                                   const Text('Rooms: ', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
                                   Expanded(
-                                    child: Text(
-                                      [
-                                        if (duties.room1Cleaner != null) 'R1: ${duties.room1Cleaner!.name}',
-                                        if (duties.room2Cleaner != null) 'R2: ${duties.room2Cleaner!.name}',
-                                        if (duties.room3Cleaner != null) 'R3: ${duties.room3Cleaner!.name}',
-                                      ].join(' | '),
-                                      style: const TextStyle(fontSize: 11.5),
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 2,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        for (final entry in [
+                                          if (duties.room1Cleaner != null) MapEntry('R1', MapEntry('room1', duties.room1Cleaner!)),
+                                          if (duties.room2Cleaner != null) MapEntry('R2', MapEntry('room2', duties.room2Cleaner!)),
+                                          if (duties.room3Cleaner != null) MapEntry('R3', MapEntry('room3', duties.room3Cleaner!)),
+                                        ])
+                                          Builder(builder: (context) {
+                                            final label = entry.key;
+                                            final keyName = entry.value.key;
+                                            final rmMember = entry.value.value;
+                                            final isRoomDone = widget.storage.isWeeklyChoreDoneForWeek(targetDate, keyName);
+                                            return Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  '$label: ',
+                                                  style: TextStyle(fontSize: 11.5, color: AppTheme.electricPurple.withOpacity(0.9), fontWeight: FontWeight.w600),
+                                                ),
+                                                Flexible(
+                                                  child: Text(
+                                                    rmMember.name,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight: isRoomDone ? FontWeight.bold : FontWeight.normal,
+                                                      color: isRoomDone
+                                                          ? AppTheme.brightGreen
+                                                          : (isDark ? AppTheme.crispWhite : AppTheme.lightTextDark),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (isRoomDone) ...[
+                                                  const SizedBox(width: 3),
+                                                  const Icon(Icons.check_circle_rounded, size: 12, color: AppTheme.brightGreen),
+                                                ],
+                                              ],
+                                            );
+                                          }),
+                                      ],
                                     ),
                                   ),
                                 ],
@@ -2409,9 +2500,10 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                           ...bath1Members.map((m) {
                             final b1Weekly = RotationService.getWeeklyBathroomCleaner(1, _today, _members);
                             final isThisWeek = m.id == b1Weekly?.id;
+                            final isB1Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'bath1');
                             return ListTile(
                               contentPadding: EdgeInsets.zero,
-                              leading: _buildAvatarWithNeonRing(m, size: 32),
+                              leading: _buildAvatarWithNeonRing(m, isDone: isThisWeek && isB1Done, size: 32),
                               title: Wrap(
                                 spacing: 6,
                                 runSpacing: 4,
@@ -2427,6 +2519,23 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                                         border: Border.all(color: AppTheme.brightBlue.withOpacity(0.4)),
                                       ),
                                       child: const Text('THIS WEEK', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightBlue)),
+                                    ),
+                                  if (isThisWeek && isB1Done)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.brightGreen.withOpacity(0.18),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: AppTheme.brightGreen.withOpacity(0.5)),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.check_circle_rounded, size: 11, color: AppTheme.brightGreen),
+                                          SizedBox(width: 3),
+                                          Text('DONE', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightGreen)),
+                                        ],
+                                      ),
                                     ),
                                 ],
                               ),
@@ -2497,9 +2606,10 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                           ...bath2Members.map((m) {
                             final b2Weekly = RotationService.getWeeklyBathroomCleaner(2, _today, _members);
                             final isThisWeek = m.id == b2Weekly?.id;
+                            final isB2Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'bath2');
                             return ListTile(
                               contentPadding: EdgeInsets.zero,
-                              leading: _buildAvatarWithNeonRing(m, size: 32),
+                              leading: _buildAvatarWithNeonRing(m, isDone: isThisWeek && isB2Done, size: 32),
                               title: Wrap(
                                 spacing: 6,
                                 runSpacing: 4,
@@ -2515,6 +2625,23 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                                         border: Border.all(color: AppTheme.brightGreen.withOpacity(0.4)),
                                       ),
                                       child: const Text('THIS WEEK', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightGreen)),
+                                    ),
+                                  if (isThisWeek && isB2Done)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.brightGreen.withOpacity(0.18),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: AppTheme.brightGreen.withOpacity(0.5)),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.check_circle_rounded, size: 11, color: AppTheme.brightGreen),
+                                          SizedBox(width: 3),
+                                          Text('DONE', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightGreen)),
+                                        ],
+                                      ),
                                     ),
                                 ],
                               ),
@@ -2615,9 +2742,10 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                           else
                             ...rMembers.map((m) {
                               final isThisWeek = m.id == weeklyCleaner?.id;
+                              final isRoomDone = widget.storage.isWeeklyChoreDoneForWeek(_today, 'room$roomNum');
                               return ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: _buildAvatarWithNeonRing(m, size: 32),
+                                leading: _buildAvatarWithNeonRing(m, isDone: isThisWeek && isRoomDone, size: 32),
                                 title: Wrap(
                                   spacing: 6,
                                   runSpacing: 4,
@@ -2633,6 +2761,23 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
                                           border: Border.all(color: AppTheme.brightGreen.withOpacity(0.4)),
                                         ),
                                         child: const Text('THIS WEEK', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightGreen)),
+                                      ),
+                                    if (isThisWeek && isRoomDone)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.brightGreen.withOpacity(0.18),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: AppTheme.brightGreen.withOpacity(0.5)),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.check_circle_rounded, size: 11, color: AppTheme.brightGreen),
+                                            SizedBox(width: 3),
+                                            Text('DONE', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightGreen)),
+                                          ],
+                                        ),
                                       ),
                                   ],
                                 ),

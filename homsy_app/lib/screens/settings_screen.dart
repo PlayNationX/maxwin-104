@@ -16,6 +16,7 @@ import '../utils/whatsapp_helper.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/fridge_qr_poster_dialog.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/member_photo_editor.dart';
 import '../widgets/settings_animated_widgets.dart';
 import '../main.dart';
 import 'members_screen.dart';
@@ -2585,77 +2586,205 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 BoxShadow(color: cyanAccent.withOpacity(0.15), blurRadius: 18, spreadRadius: 1),
               ],
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AvatarSpotlightOrbit(
-                  orbitColor: cyanAccent,
-                  size: 54,
-                  child: MemberAvatar(member: _currentMember, size: 52),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
+                  children: [
+                    GestureDetector(
+                      onTap: _currentMember == null
+                          ? null
+                          : () => MemberPhotoEditor.editAndSaveMemberPhoto(
+                                context: context,
+                                storage: widget.storage,
+                                target: _currentMember!,
+                                onSaved: () {
+                                  if (mounted) _load();
+                                },
+                              ),
+                      child: Stack(
+                        clipBehavior: Clip.none,
                         children: [
-                          Text(
-                            _currentMember?.name ?? 'Flatmate',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: 'Poppins',
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
-                            ),
+                          AvatarSpotlightOrbit(
+                            orbitColor: cyanAccent,
+                            size: 54,
+                            child: MemberAvatar(member: _currentMember, size: 52),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: (_isAdmin ? AppTheme.emeraldGreen : cyanAccent).withOpacity(0.15),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: (_isAdmin ? AppTheme.emeraldGreen : cyanAccent).withOpacity(0.4)),
-                            ),
-                            child: Text(
-                              _isAdmin ? 'ADMIN' : 'FLATMATE',
-                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: _isAdmin ? AppTheme.emeraldGreen : cyanAccent),
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: Container(
+                              padding: const EdgeInsets.all(3.5),
+                              decoration: BoxDecoration(
+                                color: cyanAccent,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: isDark ? const Color(0xFF13121A) : Colors.white,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: const Icon(Icons.camera_alt_rounded, size: 10, color: Colors.black),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Bathroom ${_currentMember?.bathroomGroup} • Day off: ${_currentMember?.offDay}',
-                        style: const TextStyle(fontSize: 11.5, color: AppTheme.mutedSlate),
-                      ),
-                      if (_currentMember?.isOnVacation == true)
-                        Container(
-                          margin: const EdgeInsets.only(top: 4),
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.brightOrange.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: AppTheme.brightOrange.withOpacity(0.4)),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                _currentMember?.name ?? 'Flatmate',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'Poppins',
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: (_isAdmin
+                                          ? AppTheme.emeraldGreen
+                                          : (_currentMember?.isViewer == true ? AppTheme.electricPurple : cyanAccent))
+                                      .withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: (_isAdmin
+                                            ? AppTheme.emeraldGreen
+                                            : (_currentMember?.isViewer == true ? AppTheme.electricPurple : cyanAccent))
+                                        .withOpacity(0.4),
+                                  ),
+                                ),
+                                child: Text(
+                                  _isAdmin
+                                      ? 'ADMIN'
+                                      : (_currentMember?.isViewer == true ? 'VIEWER' : 'FLATMATE'),
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: _isAdmin
+                                        ? AppTheme.emeraldGreen
+                                        : (_currentMember?.isViewer == true ? AppTheme.electricPurple : cyanAccent),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          child: const Text('🏖️ Currently on Vacation (Off-Duty)', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightOrange)),
-                        ),
-                    ],
-                  ),
+                          const SizedBox(height: 3),
+                          Text(
+                            _currentMember?.isViewer == true
+                                ? 'View-Only Member • Excluded from chores & budget'
+                                : 'Bathroom ${_currentMember?.bathroomGroup} • Day off: ${_currentMember?.offDay}',
+                            style: const TextStyle(fontSize: 11.5, color: AppTheme.mutedSlate),
+                          ),
+                          if (_currentMember?.isOnVacation == true)
+                            Container(
+                              margin: const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppTheme.brightOrange.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: AppTheme.brightOrange.withOpacity(0.4)),
+                              ),
+                              child: const Text('🏖️ Currently on Vacation (Off-Duty)', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightOrange)),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: cyanAccent,
-                    side: BorderSide(color: cyanAccent.withOpacity(0.6)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  ),
-                  onPressed: _switchUser,
-                  icon: const Icon(Icons.swap_horiz_rounded, size: 16),
-                  label: const Text('Switch', style: TextStyle(fontFamily: 'Inter', fontSize: 11.5, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (_currentMember != null) ...[
+                      InkWell(
+                        onTap: () => MemberPhotoEditor.editAndSaveMemberPhoto(
+                          context: context,
+                          storage: widget.storage,
+                          target: _currentMember!,
+                          onSaved: () {
+                            if (mounted) _load();
+                          },
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: cyanAccent.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: cyanAccent.withOpacity(0.35)),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.camera_alt_outlined, size: 14, color: cyanAccent),
+                              SizedBox(width: 5),
+                              Text('Change Photo', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: cyanAccent)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => MemberPhotoEditor.showChangePinDialog(
+                          context: context,
+                          storage: widget.storage,
+                          target: _currentMember!,
+                          currentMember: _currentMember,
+                          onSaved: () {
+                            if (mounted) _load();
+                          },
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: AppTheme.electricPurple.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppTheme.electricPurple.withOpacity(0.35)),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.pin_rounded, size: 14, color: AppTheme.electricPurple),
+                              SizedBox(width: 5),
+                              Text('Change PIN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.electricPurple)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    InkWell(
+                      onTap: _switchUser,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: cyanAccent.withOpacity(0.6)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.swap_horiz_rounded, size: 15, color: cyanAccent),
+                            SizedBox(width: 4),
+                            Text('Switch', style: TextStyle(fontFamily: 'Inter', fontSize: 11, fontWeight: FontWeight.bold, color: cyanAccent)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

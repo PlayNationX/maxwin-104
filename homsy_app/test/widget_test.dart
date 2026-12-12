@@ -13,6 +13,7 @@ import 'package:homsy_app/models/catalogue_item.dart';
 import 'package:homsy_app/models/chore_item.dart';
 import 'package:homsy_app/models/member.dart';
 import 'package:homsy_app/models/shopping_item.dart';
+import 'package:homsy_app/models/sticky_note.dart';
 import 'package:homsy_app/services/rotation_service.dart';
 import 'package:homsy_app/services/settlement_service.dart';
 import 'package:homsy_app/services/audio_service.dart';
@@ -27,6 +28,7 @@ import 'package:homsy_app/services/urgent_reminder_service.dart';
 import 'package:homsy_app/widgets/fridge_qr_poster_dialog.dart';
 import 'package:homsy_app/screens/catalogue_screen.dart';
 import 'package:homsy_app/screens/dashboard_screen.dart';
+import 'package:homsy_app/screens/members_screen.dart';
 import 'package:homsy_app/screens/shopping_screen.dart';
 import 'package:homsy_app/screens/tasks_screen.dart';
 import 'package:homsy_app/screens/finances_screen.dart';
@@ -1257,6 +1259,7 @@ void main() {
     final res = await AppUpdateService.checkForUpdate(
       repoSlug: 'https://github.com/sabith/maxwin-104',
       client: mockClient,
+      updateCache: false,
     );
     expect(res.status, UpdateCheckStatus.updateAvailable);
     expect(res.release!.tagName, 'v9.9.9+99');
@@ -1458,6 +1461,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('WhatsApp Broadcast (All Members)'), findsOneWidget);
     expect(find.textContaining('2 registered WhatsApp number(s)'), findsOneWidget);
+    expect(find.text('Send to All at Once (WhatsApp Group / List)'), findsOneWidget);
+    expect(find.text('Copy 2 Numbers'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
     expect(find.text('WhatsApp Broadcast (All Members)'), findsNothing);
@@ -1497,5 +1502,232 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Monthly water bottles and detergent'), findsOneWidget);
+  });
+
+  testWidgets('Dashboard shows Pending App Update banner when newer release is ready without narrow-screen overflow', (WidgetTester tester) async {
+    addTearDown(AppUpdateService.clearCachedUpdate);
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+    await storage.saveMembers([
+      const Member(id: 'm1', name: 'SABITH', role: 'Admin', colorValue: 0xFF10B981),
+    ]);
+    await storage.setLoggedInMemberId('m1');
+
+    AppUpdateService.setPendingUpdateForTest(
+      const GithubReleaseInfo(
+        tagName: 'v1.0.8+6',
+        releaseName: 'MAXWIN 104 v1.0.8',
+        releaseNotes: 'Includes dashboard pending update banner.',
+        apkUrl: 'https://github.com/PlayNationX/maxwin-104/releases/download/v1.0.8+6/MAXWIN_Accommodation.apk',
+        apkName: 'MAXWIN_Accommodation.apk',
+        apkSizeBytes: 50331648,
+        htmlUrl: 'https://github.com/PlayNationX/maxwin-104/releases/tag/v1.0.8+6',
+      ),
+    );
+
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final List<String> overflowErrors = [];
+    final origOnError = FlutterError.onError;
+    FlutterError.onError = (FlutterErrorDetails details) {
+      final msg = details.exceptionAsString();
+      if (msg.contains('overflowed') || msg.contains('RenderFlex')) {
+        overflowErrors.add(msg);
+      } else {
+        origOnError?.call(details);
+      }
+    };
+    addTearDown(() => FlutterError.onError = origOnError);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(320, 640), textScaler: TextScaler.linear(1.25)),
+        child: MaterialApp(
+          home: DashboardScreen(
+            storage: storage,
+            onNavigateToTab: (_, {int? subTabIndex}) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(overflowErrors, isEmpty);
+    expect(find.text('App Update Available: v1.0.8+6'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+
+    await tester.tap(find.text('Update'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Update Available!'), findsOneWidget);
+    await tester.tap(find.text('Later'));
+    await tester.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('Topbar Accommodation Notices includes WhatsApp Broadcast All Members and per-notice broadcast', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+    await storage.saveMembers([
+      const Member(id: 'm1', name: 'SABITH', role: 'Admin', colorValue: 0xFF10B981, phoneNumber: '+971501112233'),
+      const Member(id: 'm2', name: 'ASLAM', role: 'Member', colorValue: 0xFF3B82F6, phoneNumber: '+971504445566'),
+    ]);
+    await storage.setLoggedInMemberId('m1');
+    await storage.saveStickyNotes([
+      StickyNote(
+        id: 'n1',
+        text: 'Kitchen deep clean tonight at 9 PM',
+        createdAt: DateTime(2026, 12, 12, 10, 0),
+        isHighPriority: true,
+        authorMemberId: 'm1',
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DashboardScreen(
+          storage: storage,
+          onNavigateToTab: (_, {int? subTabIndex}) {},
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.byTooltip('Accommodation Notices'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('WhatsApp Broadcast All Members'), findsOneWidget);
+    final broadcastNoteFinder = find.byTooltip('Broadcast via WhatsApp');
+    expect(broadcastNoteFinder, findsOneWidget);
+    await tester.ensureVisible(broadcastNoteFinder);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(broadcastNoteFinder);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('WhatsApp Broadcast (All Members)'), findsOneWidget);
+    expect(find.text('Send to All at Once (WhatsApp Group / List)'), findsOneWidget);
+    expect(find.text('Kitchen deep clean tonight at 9 PM'), findsWidgets);
+  });
+
+  testWidgets('Non-admin member can change own PIN and photo options, synced to Manage Accommodation Members', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+    await storage.saveMembers([
+      const Member(id: 'm1', name: 'SABITH', role: 'Admin', pin: '1111', colorValue: 0xFF10B981),
+      const Member(id: 'm2', name: 'ASLAM', role: 'Member', pin: '2222', colorValue: 0xFF3B82F6),
+    ]);
+    await storage.setLoggedInMemberId('m2');
+
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final List<String> overflowErrors = [];
+    final origOnError = FlutterError.onError;
+    FlutterError.onError = (FlutterErrorDetails details) {
+      final msg = details.exceptionAsString();
+      if (msg.contains('overflowed') || msg.contains('RenderFlex')) {
+        overflowErrors.add(msg);
+      } else {
+        origOnError?.call(details);
+      }
+    };
+
+    // 1. SettingsScreen Profile Header shows Change Photo & Change PIN for non-admin
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(320, 640), textScaler: TextScaler.linear(1.25)),
+        child: MaterialApp(home: SettingsScreen(storage: storage)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    FlutterError.onError = origOnError;
+
+    expect(overflowErrors, isEmpty);
+    expect(find.text('Change Photo'), findsOneWidget);
+    expect(find.text('Change PIN'), findsOneWidget);
+
+    await tester.tap(find.text('Change PIN'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Change PIN (ASLAM)'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Current 4-Digit PIN'), '2222');
+    await tester.enterText(find.widgetWithText(TextField, 'New 4-Digit PIN'), '9876');
+    await tester.enterText(find.widgetWithText(TextField, 'Confirm New 4-Digit PIN'), '9876');
+    await tester.tap(find.text('Save PIN'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final updatedAslam = storage.getMembers().firstWhere((m) => m.id == 'm2');
+    expect(updatedAslam.pin, '9876');
+
+    // 2. Non-admin MembersScreen shows Change PIN + Photo on own card & hides Admin PIN
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: MembersScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('PIN: 9876'), findsOneWidget);
+    expect(find.textContaining('PIN: 1111'), findsNothing);
+    expect(find.textContaining('PIN: ••••'), findsOneWidget);
+
+    // 3. Admin opening Manage Accommodation Members sees ASLAM's updated PIN 9876
+    await storage.setLoggedInMemberId('m1');
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: MembersScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('PIN: 9876'), findsOneWidget);
+    expect(find.textContaining('PIN: 1111'), findsOneWidget);
+  });
+
+  testWidgets('Weekly bathroom & room cleaning DONE badge persists across Mon-Sun until Sunday 12:00 AM', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+
+    // Unit verify: Ticked on Friday 2026-12-11 stays Done on Sat 12 & Sun 23:59, resets Mon 00:00 (Dec 14)
+    final friday = DateTime(2026, 12, 11);
+    final saturday = DateTime(2026, 12, 12);
+    final sundayLate = DateTime(2026, 12, 13, 23, 59);
+    final mondayMidnight = DateTime(2026, 12, 14, 0, 0);
+
+    await storage.setWeeklyChoreDoneForWeek(friday, 'bath1', true);
+    await storage.setWeeklyChoreDoneForWeek(friday, 'room2', true);
+
+    expect(storage.isWeeklyChoreDoneForWeek(friday, 'bath1'), isTrue);
+    expect(storage.isWeeklyChoreDoneForWeek(saturday, 'bath1'), isTrue);
+    expect(storage.isWeeklyChoreDoneForWeek(sundayLate, 'bath1'), isTrue);
+    expect(storage.isWeeklyChoreDoneForWeek(mondayMidnight, 'bath1'), isFalse);
+    expect(storage.isWeeklyChoreDoneForWeek(saturday, 'room2'), isTrue);
+    expect(storage.isWeeklyChoreDoneForWeek(mondayMidnight, 'room2'), isFalse);
+
+    // Un-ticking on Saturday clears the Friday flag cleanly
+    await storage.setWeeklyChoreDoneForWeek(saturday, 'bath1', false);
+    expect(storage.isWeeklyChoreDoneForWeek(saturday, 'bath1'), isFalse);
+    expect(storage.isWeeklyChoreDoneForWeek(friday, 'bath1'), isFalse);
+
+    // Widget verify: Mark current Mon-Sun week bath1 & room1 Done on Monday -> Dashboard & Chores show DONE badge
+    final now = DateTime.now();
+    final weekMonday = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+    await storage.saveMembers([
+      const Member(id: 'm1', name: 'SABITH', role: 'Admin', colorValue: 0xFF10B981, bathroomGroup: 1, roomNumber: 1, offDay: 'Friday'),
+      const Member(id: 'm2', name: 'ASLAM', role: 'Member', colorValue: 0xFF3B82F6, bathroomGroup: 2, roomNumber: 2, offDay: 'Sunday'),
+    ]);
+    await storage.setLoggedInMemberId('m1');
+    await storage.setWeeklyChoreDoneForWeek(weekMonday, 'bath1', true);
+    await storage.setWeeklyChoreDoneForWeek(weekMonday, 'room1', true);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DashboardScreen(
+          storage: storage,
+          onNavigateToTab: (_, {int? subTabIndex}) {},
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('DONE'), findsWidgets);
+
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: TasksScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('DONE'), findsWidgets);
+
+    await tester.tap(find.text('Bathrooms & Rooms'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('THIS WEEK'), findsWidgets);
+    expect(find.text('DONE'), findsWidgets);
   });
 }

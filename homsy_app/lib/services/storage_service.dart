@@ -748,14 +748,63 @@ class StorageService extends ChangeNotifier {
   }
 
   // --- Chore Completion Persistence ---
+  static String formatDateKey(DateTime date) {
+    return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Monday-to-Sunday week keys for [date].
+  /// Resets at Sunday 12:00 AM (when [date] rolls into Monday 00:00).
+  static List<String> weekDateKeys(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    final monday = normalized.subtract(Duration(days: normalized.weekday - 1));
+    return List<String>.generate(7, (i) => formatDateKey(monday.add(Duration(days: i))));
+  }
+
+  static bool isWeeklyChoreKey(String dutyKey) {
+    return dutyKey.startsWith('bath') || dutyKey.startsWith('room');
+  }
+
   bool isChoreDone(String dateStr, String dutyKey) {
     return _prefs.getBool('$_keyChoreDone${dateStr}_$dutyKey') ?? false;
+  }
+
+  /// Checks whether a weekly chore ([bath1], [bath2], [room1], [room2], [room3])
+  /// was completed on any day in the same Mon-Sun week as [date].
+  /// Stays true through Sunday 11:59 PM and resets when Monday 00:00 starts.
+  bool isWeeklyChoreDoneForWeek(DateTime date, String dutyKey) {
+    final exactKey = formatDateKey(date);
+    if (isChoreDone(exactKey, dutyKey)) return true;
+    for (final dayKey in weekDateKeys(date)) {
+      if (isChoreDone(dayKey, dutyKey)) return true;
+    }
+    return false;
   }
 
   Future<void> setChoreDone(String dateStr, String dutyKey, bool isDone) async {
     final key = '$_keyChoreDone${dateStr}_$dutyKey';
     await _prefs.setBool(key, isDone);
     await _prefs.setString('${key}_time', DateTime.now().toUtc().toIso8601String());
+    notifyListeners();
+  }
+
+  /// Sets or clears a weekly chore for the entire Mon-Sun week of [date].
+  /// Clearing un-ticks all completed days inside the week so badges cleared on
+  /// Saturday or Sunday stay cleared across synced devices.
+  Future<void> setWeeklyChoreDoneForWeek(DateTime date, String dutyKey, bool isDone) async {
+    final exactKey = formatDateKey(date);
+    if (isDone) {
+      await setChoreDone(exactKey, dutyKey, true);
+      return;
+    }
+    final keysToClear = <String>{exactKey, ...weekDateKeys(date)};
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    for (final dayKey in keysToClear) {
+      final prefKey = '$_keyChoreDone${dayKey}_$dutyKey';
+      if ((_prefs.getBool(prefKey) ?? false) || dayKey == exactKey) {
+        await _prefs.setBool(prefKey, false);
+        await _prefs.setString('${prefKey}_time', nowIso);
+      }
+    }
     notifyListeners();
   }
 
@@ -787,6 +836,15 @@ class StorageService extends ChangeNotifier {
   Future<void> removeChoreLogForDuty(String dateStr, String dutyName) async {
     final current = getChoreLogs();
     final updated = current.where((c) => !(c.dateStr == dateStr && c.dutyName == dutyName)).toList();
+    await _prefs.setString(_keyChoreLogs, jsonEncode(updated.take(100).map((e) => e.toJson()).toList()));
+    notifyListeners();
+  }
+
+  /// Remove weekly chore logs across the entire Mon-Sun week when unticked on another day.
+  Future<void> removeWeeklyChoreLogForDuty(DateTime date, String dutyName) async {
+    final current = getChoreLogs();
+    final weekKeys = weekDateKeys(date).toSet()..add(formatDateKey(date));
+    final updated = current.where((c) => !(weekKeys.contains(c.dateStr) && c.dutyName == dutyName)).toList();
     await _prefs.setString(_keyChoreLogs, jsonEncode(updated.take(100).map((e) => e.toJson()).toList()));
     notifyListeners();
   }

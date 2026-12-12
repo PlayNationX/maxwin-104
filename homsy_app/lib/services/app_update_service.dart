@@ -140,13 +140,40 @@ class UpdateCheckResult {
 
 class AppUpdateService {
   static const MethodChannel _channel = MethodChannel('com.homsy.home.homsy_app/updater');
+  static final ValueNotifier<UpdateCheckResult?> latestUpdateNotifier = ValueNotifier<UpdateCheckResult?>(null);
   static String? _promptedTagThisSession;
+  static DateTime? _lastCheckedAt;
 
   static bool get isAndroidPlatform => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static void setPendingUpdateForTest(GithubReleaseInfo release) {
+    latestUpdateNotifier.value = UpdateCheckResult(
+      status: UpdateCheckStatus.updateAvailable,
+      release: release,
+    );
+  }
+
+  static void clearCachedUpdate() {
+    latestUpdateNotifier.value = null;
+    _lastCheckedAt = null;
+    _promptedTagThisSession = null;
+  }
+
+  static Future<void> checkQuietlyIfStale(
+    String repoSlug, {
+    Duration cooldown = const Duration(minutes: 5),
+  }) async {
+    if (!isAndroidPlatform) return;
+    if (_lastCheckedAt != null && DateTime.now().difference(_lastCheckedAt!) < cooldown) {
+      return;
+    }
+    await checkForUpdate(repoSlug: repoSlug);
+  }
 
   static Future<UpdateCheckResult> checkForUpdate({
     required String repoSlug,
     http.Client? client,
+    bool updateCache = true,
   }) async {
     final normalized = AppReleaseConfig.resolveRepoSlug(repoSlug);
     if (normalized.isEmpty) {
@@ -194,10 +221,15 @@ class AppUpdateService {
             AppReleaseConfig.currentBuildNumber,
           );
 
-      return UpdateCheckResult(
+      final result = UpdateCheckResult(
         status: hasUpdate ? UpdateCheckStatus.updateAvailable : UpdateCheckStatus.upToDate,
         release: info,
       );
+      _lastCheckedAt = DateTime.now();
+      if (updateCache) {
+        latestUpdateNotifier.value = result;
+      }
+      return result;
     } catch (e) {
       return UpdateCheckResult(
         status: UpdateCheckStatus.error,

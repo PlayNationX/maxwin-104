@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../main.dart';
+import '../constants/app_release_config.dart';
 import '../models/member.dart';
 import '../models/company_settings.dart';
 import '../models/expense_item.dart';
@@ -19,8 +20,10 @@ import '../services/receipt_scanner_service.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/settlement_service.dart';
 import '../services/urgent_reminder_service.dart';
+import '../services/app_update_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/whatsapp_helper.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/running_text_ticker.dart';
 import '../widgets/pulsing_gas_flame.dart';
@@ -59,7 +62,11 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     required String memberName,
     required bool newDone,
   }) async {
-    await widget.storage.setChoreDone(todayKey, choreKey, newDone);
+    if (StorageService.isWeeklyChoreKey(choreKey)) {
+      await widget.storage.setWeeklyChoreDoneForWeek(_today, choreKey, newDone);
+    } else {
+      await widget.storage.setChoreDone(todayKey, choreKey, newDone);
+    }
     if (newDone) {
       HapticFeedback.lightImpact();
       await AudioService().playDoneSound();
@@ -77,7 +84,11 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
         ),
       );
     } else {
-      await widget.storage.removeChoreLogForDuty(todayKey, dutyTitle);
+      if (StorageService.isWeeklyChoreKey(choreKey)) {
+        await widget.storage.removeWeeklyChoreLogForDuty(_today, dutyTitle);
+      } else {
+        await widget.storage.removeChoreLogForDuty(todayKey, dutyTitle);
+      }
     }
     CloudSyncService().syncNow(widget.storage, pushFirst: true);
   }
@@ -93,6 +104,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
 
   // 20-second notice timer & ribbon state
   bool _showNoticeBanner = true;
+  String? _dismissedUpdateTag;
   bool _isManualSyncing = false;
   bool _highPriorityRibbonClosed = false;
   bool _overspendRibbonClosed = false;
@@ -126,6 +138,9 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
 
     _load();
     widget.storage.addListener(_load);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AppUpdateService.checkQuietlyIfStale(_settings.githubReleaseRepo);
+    });
 
     // 20-second automatic timer for regular notice banner
     _noticeTimer = Timer(const Duration(seconds: 20), () {
@@ -162,11 +177,11 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
           _laundryDone.add(m.id);
         }
       }
-      _bath1Done = widget.storage.isChoreDone(todayKey, 'bath1');
-      _bath2Done = widget.storage.isChoreDone(todayKey, 'bath2');
-      _room1Done = widget.storage.isChoreDone(todayKey, 'room1');
-      _room2Done = widget.storage.isChoreDone(todayKey, 'room2');
-      _room3Done = widget.storage.isChoreDone(todayKey, 'room3');
+      _bath1Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'bath1');
+      _bath2Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'bath2');
+      _room1Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'room1');
+      _room2Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'room2');
+      _room3Done = widget.storage.isWeeklyChoreDoneForWeek(_today, 'room3');
 
       // Reset closed ribbon state if a deleted transaction makes it due again
       final now = DateTime.now();
@@ -447,6 +462,32 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                         },
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    // WhatsApp Broadcast All Members
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.brightGreen,
+                          side: BorderSide(color: AppTheme.brightGreen.withOpacity(0.5)),
+                          backgroundColor: AppTheme.brightGreen.withOpacity(0.1),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                        ),
+                        icon: const Icon(Icons.campaign_rounded, color: AppTheme.brightGreen, size: 20),
+                        label: const Text('WhatsApp Broadcast All Members', style: TextStyle(fontWeight: FontWeight.bold)),
+                        onPressed: () {
+                          final activeText = notesList.isNotEmpty ? notesList.first.text : null;
+                          Navigator.pop(ctx);
+                          WhatsAppHelper.showCustomBroadcastSheet(
+                            context: this.context,
+                            members: _members,
+                            senderName: _currentMember?.name,
+                            initialMessage: activeText,
+                          );
+                        },
+                      ),
+                    ),
 
                     const SizedBox(height: 16),
                     Text(
@@ -507,6 +548,19 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                                     ),
                                   ],
                                 ),
+                              ),
+                              IconButton(
+                                tooltip: 'Broadcast via WhatsApp',
+                                icon: const Icon(Icons.campaign_rounded, color: AppTheme.brightGreen, size: 20),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  WhatsAppHelper.showCustomBroadcastSheet(
+                                    context: this.context,
+                                    members: _members,
+                                    senderName: _currentMember?.name,
+                                    initialMessage: note.text,
+                                  );
+                                },
                               ),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline_rounded, color: AppTheme.brightRed, size: 20),
@@ -1741,6 +1795,105 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // 0. Pending App Update Notification Card (when a newer APK release is available to download)
+                    ValueListenableBuilder<UpdateCheckResult?>(
+                      valueListenable: AppUpdateService.latestUpdateNotifier,
+                      builder: (context, updateRes, _) {
+                        final release = updateRes?.release;
+                        final hasPendingUpdate = updateRes?.status == UpdateCheckStatus.updateAvailable &&
+                            release != null &&
+                            _dismissedUpdateTag != release.tagName;
+                        if (!hasPendingUpdate) return const SizedBox.shrink();
+
+                        final tag = release.tagName.isNotEmpty ? release.tagName : 'New Version';
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: AppTheme.brightGreen.withOpacity(isDark ? 0.14 : 0.10),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: AppTheme.brightGreen.withOpacity(0.55), width: 1.3),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => showAppUpdateDialog(
+                              context,
+                              release: release,
+                              updateAvailable: true,
+                              repoSlug: _settings.githubReleaseRepo,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                              child: Row(
+                                children: [
+                                  AppTheme.neonBadge(
+                                    icon: Icons.system_update_rounded,
+                                    color: AppTheme.brightGreen,
+                                    size: 36,
+                                    iconSize: 19,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'App Update Available: $tag',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'Poppins',
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppTheme.brightGreen,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Installed ${AppReleaseConfig.currentVersionName}+${AppReleaseConfig.currentBuildNumber} • ${release.formattedSize} ready to download',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: isDark ? AppTheme.crispWhite.withOpacity(0.85) : AppTheme.lightTextDark,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppTheme.brightGreen,
+                                      foregroundColor: Colors.black,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                    onPressed: () => showAppUpdateDialog(
+                                      context,
+                                      release: release,
+                                      updateAvailable: true,
+                                      repoSlug: _settings.githubReleaseRepo,
+                                    ),
+                                    child: const Text('Update', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => setState(() => _dismissedUpdateTag = release.tagName),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(4),
+                                      child: Icon(Icons.close_rounded, size: 17, color: AppTheme.mutedSlate),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+
                     // 1. Budget Summary Widget with Shimmer Skeleton Sync Indicator
                     ListenableBuilder(
                       listenable: CloudSyncService(),
@@ -2354,11 +2507,35 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                                         ),
                                       ),
                                       const SizedBox(width: 4),
-                                      if (isFriSun)
-                                        Icon(
-                                          isDone ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                      if (isDone)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.brightGreen.withOpacity(0.18),
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: AppTheme.brightGreen.withOpacity(0.55)),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(Icons.check_circle_rounded, size: 11, color: AppTheme.brightGreen),
+                                              SizedBox(width: 2),
+                                              Text(
+                                                'DONE',
+                                                style: TextStyle(
+                                                  fontSize: 8.5,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AppTheme.brightGreen,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      else if (isFriSun)
+                                        const Icon(
+                                          Icons.radio_button_unchecked_rounded,
                                           size: 16,
-                                          color: isDone ? AppTheme.brightGreen : AppTheme.mutedSlate,
+                                          color: AppTheme.mutedSlate,
                                         )
                                       else
                                         Container(

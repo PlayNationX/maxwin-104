@@ -135,19 +135,19 @@ class UrgentReminderService {
         myPending.add('Uniform Laundry');
       }
       if (isFriOrSun && myId != null) {
-        if (duties.bathroom1Cleaner?.id == myId && !storage.isChoreDone(todayKey, 'bath1')) {
+        if (duties.bathroom1Cleaner?.id == myId && !storage.isWeeklyChoreDoneForWeek(now, 'bath1')) {
           myPending.add('Bathroom 1');
         }
-        if (duties.bathroom2Cleaner?.id == myId && !storage.isChoreDone(todayKey, 'bath2')) {
+        if (duties.bathroom2Cleaner?.id == myId && !storage.isWeeklyChoreDoneForWeek(now, 'bath2')) {
           myPending.add('Bathroom 2');
         }
-        if (duties.room1Cleaner?.id == myId && !storage.isChoreDone(todayKey, 'room1')) {
+        if (duties.room1Cleaner?.id == myId && !storage.isWeeklyChoreDoneForWeek(now, 'room1')) {
           myPending.add('Room 1');
         }
-        if (duties.room2Cleaner?.id == myId && !storage.isChoreDone(todayKey, 'room2')) {
+        if (duties.room2Cleaner?.id == myId && !storage.isWeeklyChoreDoneForWeek(now, 'room2')) {
           myPending.add('Room 2');
         }
-        if (duties.room3Cleaner?.id == myId && !storage.isChoreDone(todayKey, 'room3')) {
+        if (duties.room3Cleaner?.id == myId && !storage.isWeeklyChoreDoneForWeek(now, 'room3')) {
           myPending.add('Room 3');
         }
       }
