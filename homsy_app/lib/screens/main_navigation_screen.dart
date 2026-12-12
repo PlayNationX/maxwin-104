@@ -31,6 +31,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   late int _currentIndex;
   DateTime? _lastBackPressTime;
   Timer? _startupUpdateTimer;
+  bool _isUpdateDialogOpen = false;
   final GlobalKey<ShoppingScreenState> _shoppingKey = GlobalKey<ShoppingScreenState>();
   final GlobalKey<TasksScreenState> _tasksKey = GlobalKey<TasksScreenState>();
   final GlobalKey<FinancesScreenState> _financesKey = GlobalKey<FinancesScreenState>();
@@ -47,6 +48,26 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     });
   }
 
+  Future<void> _maybePromptUpdate(UpdateCheckResult? res, String repo) async {
+    if (!mounted || _isUpdateDialogOpen) return;
+    if (res != null &&
+        res.status == UpdateCheckStatus.updateAvailable &&
+        res.release != null &&
+        AppUpdateService.shouldAutoPromptRelease(res.release!)) {
+      _isUpdateDialogOpen = true;
+      try {
+        await showAppUpdateDialog(
+          context,
+          release: res.release!,
+          updateAvailable: true,
+          repoSlug: repo,
+        );
+      } finally {
+        _isUpdateDialogOpen = false;
+      }
+    }
+  }
+
   void _scheduleStartupUpdateCheck() {
     if (!AppUpdateService.isAndroidPlatform) return;
     _startupUpdateTimer?.cancel();
@@ -54,17 +75,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
       if (!mounted) return;
       final repo = widget.storage.getSettings().githubReleaseRepo;
       final res = await AppUpdateService.checkForUpdate(repoSlug: repo);
-      if (!mounted) return;
-      if (res.status == UpdateCheckStatus.updateAvailable &&
-          res.release != null &&
-          AppUpdateService.shouldAutoPromptRelease(res.release!)) {
-        await showAppUpdateDialog(
-          context,
-          release: res.release!,
-          updateAvailable: true,
-          repoSlug: repo,
-        );
-      }
+      await _maybePromptUpdate(res, repo);
     });
   }
 
@@ -80,7 +91,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     if (state == AppLifecycleState.resumed) {
       // Sync immediately when returning to the app
       CloudSyncService().syncNow(widget.storage);
-      AppUpdateService.checkQuietlyIfStale(widget.storage.getSettings().githubReleaseRepo);
+      final repo = widget.storage.getSettings().githubReleaseRepo;
+      AppUpdateService.checkQuietlyIfStale(repo).then((_) {
+        _maybePromptUpdate(AppUpdateService.latestUpdateNotifier.value, repo);
+      });
     }
   }
 
