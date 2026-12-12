@@ -395,7 +395,8 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
     );
   }
 
-  double get _baseBudget => _settings.allowancePerMember * _members.length;
+  List<Member> get _financeMembers => _members.where((m) => !m.isViewer).toList();
+  double get _baseBudget => _settings.allowancePerMember * _financeMembers.length;
   double get _extraBudget => widget.storage.getTotalExtraBudget(_selectedMonthKey);
   double get _totalBudget => _baseBudget + _extraBudget;
 
@@ -417,11 +418,11 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
 
   double get _totalSpentMonth => _usedCompanyCard + _memberOutofPocket;
 
-  List<Member> get _activeMembers => _members.where((m) => !m.isOnVacation).toList();
+  List<Member> get _activeMembers => _financeMembers.where((m) => !m.isOnVacation).toList();
   double get _totalOverspend => _totalSpentMonth > _totalBudget ? (_totalSpentMonth - _totalBudget) : 0.0;
   double get _overspendPerMember {
     final active = _activeMembers;
-    return active.isNotEmpty ? (_totalOverspend / active.length) : (_members.isNotEmpty ? _totalOverspend / _members.length : 0.0);
+    return active.isNotEmpty ? (_totalOverspend / active.length) : (_financeMembers.isNotEmpty ? _totalOverspend / _financeMembers.length : 0.0);
   }
 
   Map<String, double> _getCategoryBreakdown() {
@@ -550,7 +551,7 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
             ),
             const SizedBox(height: 10),
             Text(
-              'Total flat budget: ${_settings.currency} New × ${_members.length} members',
+              'Total flat budget: ${_settings.currency} New × ${_financeMembers.length} members',
               style: const TextStyle(fontSize: 11, color: AppTheme.mutedSlate),
             ),
           ],
@@ -2781,6 +2782,36 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                     Text('Payer: $payer', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                   ],
                 ),
+                if (exp.notes != null && exp.notes!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF1B1A22) : const Color(0xFFF1F5F2),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.borderColor(context)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Description',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.brightCyan),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          exp.notes!.trim(),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.35,
+                            color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
 
                 // Requirement 13: Glassmorphic Receipt Attachment Card (Tap for Full Interactive Zoom)
@@ -3628,8 +3659,8 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                                 ),
                                 Text(
                                   _extraBudget > 0
-                                      ? '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × ${_members.length} members + ${_settings.currency} ${_extraBudget.toStringAsFixed(0)} extra'
-                                      : '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × ${_members.length} members',
+                                      ? '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × ${_financeMembers.length} members + ${_settings.currency} ${_extraBudget.toStringAsFixed(0)} extra'
+                                      : '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × ${_financeMembers.length} members',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontSize: 12, color: AppTheme.mutedSlate),
@@ -4163,6 +4194,19 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                                                 : 'Paid by: ${payerMember.name} • ${DateFormat("MMM dd").format(exp.date)}',
                                             style: const TextStyle(fontFamily: 'Inter', fontSize: 11, color: AppTheme.mutedSlate),
                                           ),
+                                          if (exp.notes != null && exp.notes!.trim().isNotEmpty) ...[
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              exp.notes!.trim(),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontFamily: 'Inter',
+                                                fontSize: 11,
+                                                color: isDark ? const Color(0xFFB8B8C8) : const Color(0xFF475569),
+                                              ),
+                                            ),
+                                          ],
                                           if (hasOcrMatch) ...[
                                             const SizedBox(height: 4),
                                             Container(

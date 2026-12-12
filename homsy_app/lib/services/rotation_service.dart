@@ -59,9 +59,10 @@ class RotationService {
   /// Alternates between groups so one bathroom is cleaned on Friday and the other on Sunday.
   /// Skips members on vacation.
   static Member? getWeeklyBathroomCleaner(int bathroomGroup, DateTime date, List<Member> allMembers) {
-    var groupMembers = allMembers.where((m) => m.bathroomGroup == bathroomGroup && !m.isOnVacation).toList();
+    final participants = allMembers.where((m) => !m.isViewer).toList();
+    var groupMembers = participants.where((m) => m.bathroomGroup == bathroomGroup && !m.isOnVacation).toList();
     if (groupMembers.isEmpty) {
-      groupMembers = allMembers.where((m) => m.bathroomGroup == bathroomGroup).toList();
+      groupMembers = participants.where((m) => m.bathroomGroup == bathroomGroup).toList();
     }
     groupMembers.sort((a, b) {
       final cmp = a.bathroomOrderIndex.compareTo(b.bathroomOrderIndex);
@@ -77,9 +78,10 @@ class RotationService {
   /// Rotates weekly through members assigned to that room.
   /// Skips members on vacation.
   static Member? getWeeklyRoomCleaner(int roomNumber, DateTime date, List<Member> allMembers) {
-    var roomMembers = allMembers.where((m) => m.roomNumber == roomNumber && !m.isOnVacation).toList();
+    final participants = allMembers.where((m) => !m.isViewer).toList();
+    var roomMembers = participants.where((m) => m.roomNumber == roomNumber && !m.isOnVacation).toList();
     if (roomMembers.isEmpty) {
-      roomMembers = allMembers.where((m) => m.roomNumber == roomNumber).toList();
+      roomMembers = participants.where((m) => m.roomNumber == roomNumber).toList();
     }
     if (roomMembers.isEmpty) return null;
     roomMembers.sort((a, b) {
@@ -102,10 +104,11 @@ class RotationService {
   /// - Kitchen, Bathrooms & Rooms skip vacationing staff while preserving their order index
   /// - Laundry keeps manual fixed-day pairs intact (even on vacation) unless manually changed by Admin
   static RotationDutyInfo getDutiesForDate(DateTime date, List<Member> allMembers) {
-    if (allMembers.isEmpty) return RotationDutyInfo();
+    final dutyMembers = allMembers.where((m) => !m.isViewer).toList();
+    if (dutyMembers.isEmpty) return RotationDutyInfo();
 
-    final activeMembers = allMembers.where((m) => !m.isOnVacation).toList();
-    final effectiveMembers = activeMembers.isNotEmpty ? activeMembers : allMembers;
+    final activeMembers = dutyMembers.where((m) => !m.isOnVacation).toList();
+    final effectiveMembers = activeMembers.isNotEmpty ? activeMembers : dutyMembers;
 
     // 1. Kitchen Duty (1 member per day, active only; returning from vacation keeps same spot)
     final sortedKitchen = List<Member>.from(effectiveMembers)
@@ -121,13 +124,13 @@ class RotationService {
     // For >=13 members (e.g. 14 members across 7 fixed weekdays Mon..Sun) or whenever
     // explicit laundryDay assignments are configured, map weekday directly WITHOUT
     // automatically shifting when a member goes on vacation.
-    final sortedAllLaundry = List<Member>.from(allMembers)
+    final sortedAllLaundry = List<Member>.from(dutyMembers)
       ..sort((a, b) {
         final cmp = a.laundryOrderIndex.compareTo(b.laundryOrderIndex);
         return cmp != 0 ? cmp : _compareIds(a.id, b.id);
       });
 
-    final useFixedWeekdayLaundry = allMembers.any((m) => m.laundryDay != null) || allMembers.length >= 13;
+    final useFixedWeekdayLaundry = dutyMembers.any((m) => m.laundryDay != null) || dutyMembers.length >= 13;
     List<Member> laundryList;
     if (useFixedWeekdayLaundry) {
       laundryList = sortedAllLaundry.where((m) => effectiveLaundryDay(m) == date.weekday).toList();

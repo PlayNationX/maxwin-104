@@ -41,12 +41,17 @@ Future<void> showGlobalExpenseDialog({
   if (existingExpense != null && existingExpense.notes != null && existingExpense.notes!.isNotEmpty) {
     final n = existingExpense.notes!;
     if (n.startsWith('Products: ')) {
-      startingProducts = n
-          .substring('Products: '.length)
+      final afterPrefix = n.substring('Products: '.length);
+      final dotIdx = afterPrefix.indexOf(' • ');
+      final prodPart = dotIdx != -1 ? afterPrefix.substring(0, dotIdx) : afterPrefix;
+      startingProducts = prodPart
           .split(',')
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
           .toList();
+      if (dotIdx != -1) {
+        startingNotes = afterPrefix.substring(dotIdx + 3).trim();
+      }
     } else {
       startingNotes = n;
     }
@@ -84,10 +89,14 @@ Future<void> showGlobalExpenseDialog({
               fallback: 'Grocery',
             ));
 
+  final payerCandidates = members.where((m) => !m.isViewer).toList();
+  final effectivePayers = payerCandidates.isNotEmpty ? payerCandidates : members;
   String paymentMethod = existingExpense?.paymentMethod ?? 'Company Credit Card';
   String paidByMemberId = (existingExpense != null && !existingExpense.isCompanyCard)
       ? existingExpense.paidByMemberId
-      : (loggedInMember?.id ?? (members.isNotEmpty ? members.first.id : 'm1'));
+      : (loggedInMember != null && !loggedInMember.isViewer
+          ? loggedInMember.id
+          : (effectivePayers.isNotEmpty ? effectivePayers.first.id : 'm1'));
 
   DateTime expenseDate = existingExpense?.date ?? preScannedResult?.date ?? DateTime.now();
   String? receiptPath = existingExpense?.receiptPath ?? preScannedImagePath;
@@ -804,8 +813,8 @@ Future<void> showGlobalExpenseDialog({
                       ],
                     ),
 
-                    // Personal Payer Picker
-                    if (paymentMethod == 'Member Cash/Card' && members.isNotEmpty) ...[
+                    // Personal Payer Picker (excludes Viewers)
+                    if (paymentMethod == 'Member Cash/Card' && effectivePayers.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       const Text('Paid By Flatmate:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.mutedSlate)),
                       const SizedBox(height: 6),
@@ -813,7 +822,7 @@ Future<void> showGlobalExpenseDialog({
                         height: 36,
                         child: ListView(
                           scrollDirection: Axis.horizontal,
-                          children: members.map((m) {
+                          children: effectivePayers.map((m) {
                             final sel = paidByMemberId == m.id;
                             return Padding(
                               padding: const EdgeInsets.only(right: 6),
@@ -837,15 +846,23 @@ Future<void> showGlobalExpenseDialog({
                     ],
                     const SizedBox(height: 12),
 
-                    // Optional Notes (if not solely products list)
+                    // Expense Description
+                    const Text('Description', style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600, fontSize: 13)),
+                    const SizedBox(height: 6),
                     TextField(
                       controller: notesCtrl,
+                      minLines: 2,
+                      maxLines: 4,
                       style: TextStyle(fontSize: 12.5, color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark),
                       decoration: InputDecoration(
-                        hintText: 'Optional note or remark...',
+                        prefixIcon: const Padding(
+                          padding: EdgeInsets.only(bottom: 18),
+                          child: Icon(Icons.notes_rounded, size: 18, color: AppTheme.brightCyan),
+                        ),
+                        hintText: 'Add expense description, purpose, or remarks...',
                         filled: true,
                         fillColor: isDark ? const Color(0xFF1B1A22) : const Color(0xFFF1F5F2),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
                     ),
@@ -918,7 +935,7 @@ Future<void> showGlobalExpenseDialog({
                           final monthKey =
                               '${expenseDate.year}-${expenseDate.month.toString().padLeft(2, '0')}';
                           final splitIds = existingExpense?.splitMemberIds ??
-                              members.where((m) => !m.isOnVacation).map((m) => m.id).toList();
+                              members.where((m) => !m.isOnVacation && !m.isViewer).map((m) => m.id).toList();
 
                           final expItem = ExpenseItem(
                             id: existingExpense?.id ?? const Uuid().v4(),
@@ -926,7 +943,9 @@ Future<void> showGlobalExpenseDialog({
                             amount: amt,
                             paymentMethod: paymentMethod,
                             paidByMemberId: paymentMethod == 'Company Credit Card' ? 'company' : paidByMemberId,
-                            splitMemberIds: splitIds.isNotEmpty ? splitIds : members.map((m) => m.id).toList(),
+                            splitMemberIds: splitIds.isNotEmpty
+                                ? splitIds
+                                : effectivePayers.map((m) => m.id).toList(),
                             category: selectedCategory,
                             date: expenseDate,
                             isSettled: existingExpense?.isSettled ?? false,

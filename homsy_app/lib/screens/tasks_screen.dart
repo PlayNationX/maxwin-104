@@ -469,8 +469,10 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
       return;
     }
 
-    if (_members.length < 2) return;
-    final otherMembers = _members.where((m) => m.id != (currentCleaner?.id ?? _currentMember?.id)).toList();
+    if (_members.where((m) => !m.isViewer).length < 2) return;
+    final otherMembers = _members
+        .where((m) => !m.isViewer && m.id != (currentCleaner?.id ?? _currentMember?.id))
+        .toList();
     if (otherMembers.isEmpty) return;
 
     String targetMemberId = otherMembers.first.id;
@@ -630,7 +632,7 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
       return;
     }
 
-    final eligible = _members.where((m) => m.id != assignedMember?.id).toList();
+    final eligible = _members.where((m) => !m.isViewer && m.id != assignedMember?.id).toList();
     if (eligible.isEmpty) return;
 
     String coveringMemberId = eligible.first.id;
@@ -1501,8 +1503,8 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
     final isAdmin = _currentMember?.isAdmin ?? false;
     final myGroup = _currentMember?.bathroomGroup ?? 1;
 
-    final bath1Members = _members.where((m) => m.bathroomGroup == 1).toList();
-    final bath2Members = _members.where((m) => m.bathroomGroup == 2).toList();
+    final bath1Members = _members.where((m) => !m.isViewer && m.bathroomGroup == 1).toList();
+    final bath2Members = _members.where((m) => !m.isViewer && m.bathroomGroup == 2).toList();
 
     // Active Swaps involving me
     final swaps = widget.storage.getDutySwaps();
@@ -2558,7 +2560,7 @@ class TasksScreenState extends State<TasksScreen> with TickerProviderStateMixin 
 
                   // Room 1, Room 2, Room 3 Cards
                   ...[1, 2, 3].map((roomNum) {
-                    final rMembers = _members.where((m) => m.roomNumber == roomNum).toList();
+                    final rMembers = _members.where((m) => !m.isViewer && m.roomNumber == roomNum).toList();
                     final weeklyCleaner = RotationService.getWeeklyRoomCleaner(roomNum, _today, _members);
                     final color = roomNum == 1 ? AppTheme.royalBlue : (roomNum == 2 ? AppTheme.brightCyan : AppTheme.brightPurple);
 

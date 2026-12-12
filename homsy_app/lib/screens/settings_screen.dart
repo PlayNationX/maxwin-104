@@ -978,15 +978,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final dayIdx = RotationService.getDayIndex(todayDate);
     final weekIdx = RotationService.getWeekIndex(todayDate);
 
+    final dutyMembers = _members.where((m) => !m.isViewer).toList();
     // Kitchen: split active (rotated so Today = index 0) + vacation preserved
-    final sortedKitchenAll = List<Member>.from(_members)
+    final sortedKitchenAll = List<Member>.from(dutyMembers)
       ..sort((a, b) => a.kitchenOrderIndex.compareTo(b.kitchenOrderIndex));
     final kitchenSplit = _splitActiveFromOffset(sortedKitchenAll, dayIdx);
     final List<Member> editKitchenActive = kitchenSplit.active;
     final List<Member> editKitchenVacation = kitchenSplit.vacation;
 
     // Laundry: 7 fixed weekdays (Mon=1 .. Sun=7), supporting 14+ members manually
-    final sortedLaundryAll = List<Member>.from(_members)
+    final sortedLaundryAll = List<Member>.from(dutyMembers)
       ..sort((a, b) => a.laundryOrderIndex.compareTo(b.laundryOrderIndex));
     final Map<int, List<Member>> editLaundryByDay = {
       for (int d = 1; d <= 7; d++) d: <Member>[],
@@ -1015,13 +1016,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     };
 
     // Bathrooms: B1 (offset 0) & B2 (offset 3) rotated so index 0 = THIS WEEK
-    final sortedB1All = _members.where((m) => m.bathroomGroup == 1).toList()
+    final sortedB1All = dutyMembers.where((m) => m.bathroomGroup == 1).toList()
       ..sort((a, b) => a.bathroomOrderIndex.compareTo(b.bathroomOrderIndex));
     final b1Split = _splitActiveFromOffset(sortedB1All, weekIdx);
     List<Member> editBath1Active = b1Split.active;
     List<Member> editBath1Vacation = b1Split.vacation;
 
-    final sortedB2All = _members.where((m) => m.bathroomGroup == 2).toList()
+    final sortedB2All = dutyMembers.where((m) => m.bathroomGroup == 2).toList()
       ..sort((a, b) => a.bathroomOrderIndex.compareTo(b.bathroomOrderIndex));
     final b2Split = _splitActiveFromOffset(sortedB2All, weekIdx + 3);
     List<Member> editBath2Active = b2Split.active;
@@ -1031,7 +1032,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final roomSplits = {
       for (final r in [1, 2, 3])
         r: _splitActiveFromOffset(
-          _members.where((m) => m.roomNumber == r).toList()
+          dutyMembers.where((m) => m.roomNumber == r).toList()
             ..sort((a, b) => a.roomOrderIndex.compareTo(b.roomOrderIndex)),
           weekIdx,
         ),
@@ -2947,7 +2948,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             child: Center(
                               child: Text(
-                                '🍳 Kitchen (${_members.length})',
+                                '🍳 Kitchen (${_members.where((m) => !m.isViewer).length})',
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.bold,
@@ -3053,7 +3054,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Text('🍳 Daily Kitchen Cleaning Order (1 Member / Day):', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   ...() {
-                    final sortedKitchen = List<Member>.from(_members)
+                    final sortedKitchen = _members.where((m) => !m.isViewer).toList()
                       ..sort((a, b) => a.kitchenOrderIndex.compareTo(b.kitchenOrderIndex));
                     return sortedKitchen.asMap().entries.map((entry) {
                       final idx = entry.key + 1;
@@ -3120,7 +3121,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Text('🧺 Weekly Uniform Laundry Schedule (Mon–Sun):', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   ...() {
-                    final sortedLaundry = List<Member>.from(_members)
+                    final sortedLaundry = _members.where((m) => !m.isViewer).toList()
                       ..sort((a, b) => a.laundryOrderIndex.compareTo(b.laundryOrderIndex));
                     const days = [
                       (1, 'Monday'),
@@ -3196,9 +3197,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Text('Deep cleaned once per week on shop off-days (Friday & Sunday).', style: TextStyle(fontSize: 11, color: AppTheme.mutedSlate)),
                   const SizedBox(height: 10),
                   ...() {
-                    final b1Sorted = _members.where((m) => m.bathroomGroup == 1).toList()
+                    final b1Sorted = _members.where((m) => !m.isViewer && m.bathroomGroup == 1).toList()
                       ..sort((a, b) => a.bathroomOrderIndex.compareTo(b.bathroomOrderIndex));
-                    final b2Sorted = _members.where((m) => m.bathroomGroup == 2).toList()
+                    final b2Sorted = _members.where((m) => !m.isViewer && m.bathroomGroup == 2).toList()
                       ..sort((a, b) => a.bathroomOrderIndex.compareTo(b.bathroomOrderIndex));
                     return [
                       // Bathroom 1
@@ -3253,7 +3254,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Text('1 member per room cleans once per week on Friday or Sunday off-day.', style: TextStyle(fontSize: 11, color: AppTheme.mutedSlate)),
                   const SizedBox(height: 10),
                   ...[1, 2, 3].map((rNum) {
-                    final rSorted = _members.where((m) => m.roomNumber == rNum).toList()
+                    final rSorted = _members.where((m) => !m.isViewer && m.roomNumber == rNum).toList()
                       ..sort((a, b) => a.roomOrderIndex.compareTo(b.roomOrderIndex));
                     final rColor = rNum == 1 ? AppTheme.royalBlue : (rNum == 2 ? cyanAccent : AppTheme.brightPurple);
                     final thisWeekCleaner = RotationService.getWeeklyRoomCleaner(rNum, now, _members);
@@ -3507,7 +3508,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 border: Border.all(color: AppTheme.brightOrange.withOpacity(0.35)),
               ),
               child: Text(
-                '${_members.where((m) => m.isOnVacation).length} On Leave',
+                '${_members.where((m) => !m.isViewer && m.isOnVacation).length} On Leave',
                 style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppTheme.brightOrange),
               ),
             ),
@@ -3519,7 +3520,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppTheme.mutedSlate),
                 ),
                 const SizedBox(height: 12),
-                ..._members.map((m) {
+                ..._members.where((m) => !m.isViewer).map((m) {
                   return Container(
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -3655,7 +3656,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         onPressed: _broadcastWhatsAppRoster,
                         icon: const Icon(Icons.share_rounded, size: 16),
-                        label: const Text('Broadcast to MAXWIN 104', style: TextStyle(fontFamily: 'Inter', fontSize: 11.5, fontWeight: FontWeight.bold)),
+                        label: const Text('Broadcast Duty Roster', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Inter', fontSize: 11.5, fontWeight: FontWeight.bold)),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -3669,6 +3670,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: const Text('Test Alert', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF25D366),
+                      foregroundColor: Colors.black,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                    ),
+                    onPressed: () => WhatsAppHelper.showCustomBroadcastSheet(
+                      context: context,
+                      members: _members,
+                      senderName: _currentMember?.name,
+                    ),
+                    icon: const Icon(Icons.campaign_rounded, size: 18),
+                    label: const Text(
+                      'WhatsApp Broadcast (All Registered Numbers)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontFamily: 'Poppins', fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
@@ -3704,7 +3729,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 _buildInfoRow('Company Name:', _settings.companyName),
                 _buildInfoRow('Monthly Allowance / Person:', '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)}'),
-                _buildInfoRow('Total Company Budget:', '${_settings.currency} ${(_settings.allowancePerMember * _members.length).toStringAsFixed(0)}'),
+                _buildInfoRow('Total Company Budget:', '${_settings.currency} ${(_settings.allowancePerMember * _members.where((m) => !m.isViewer).length).toStringAsFixed(0)}'),
                 _buildInfoRow('Beneficiary (Repayment Holder):', _settings.companyBankHolder),
                 _buildInfoRow('UAE IBAN:', _settings.companyBankIban),
                 _buildInfoRow('AANI Mobile:', _settings.companyBankAani),

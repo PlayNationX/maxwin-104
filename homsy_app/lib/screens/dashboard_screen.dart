@@ -894,6 +894,34 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                         },
                       ),
                     ),
+                    const SizedBox(height: 8),
+
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF25D366),
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                          icon: const Icon(Icons.campaign_rounded, size: 18),
+                          label: const Text(
+                            'WhatsApp Broadcast to All Registered Numbers',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 12),
+                          ),
+                          onPressed: () => WhatsAppHelper.showCustomBroadcastSheet(
+                            context: context,
+                            members: freshMembers,
+                            senderName: widget.storage.getLoggedInMember()?.name,
+                          ),
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 10),
 
                     // Staff List
@@ -965,7 +993,27 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                                               ),
                                             ),
                                           ],
-                                          if (m.isOnVacation) ...[
+                                          if (m.isViewer) ...[
+                                            const SizedBox(width: 4),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                color: AppTheme.electricPurple.withOpacity(0.15),
+                                                borderRadius: BorderRadius.circular(5),
+                                                border: Border.all(color: AppTheme.electricPurple, width: 0.8),
+                                              ),
+                                              child: const Text(
+                                                'Viewer',
+                                                style: TextStyle(
+                                                  fontFamily: 'Inter',
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AppTheme.electricPurple,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          if (m.isOnVacation && !m.isViewer) ...[
                                             const SizedBox(width: 4),
                                             Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
@@ -1217,7 +1265,10 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     final now = DateTime.now();
     final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
     final totalExtra = widget.storage.getTotalExtraBudget(monthKey);
-    final totalBudget = (_settings.allowancePerMember * _members.length) + totalExtra;
+    final billableMembers = _members.where((m) => !m.isViewer).toList();
+    final activeBillable = billableMembers.where((m) => !m.isOnVacation).length;
+    final splitDivisor = activeBillable > 0 ? activeBillable : (billableMembers.isNotEmpty ? billableMembers.length : 1);
+    final totalBudget = (_settings.allowancePerMember * billableMembers.length) + totalExtra;
 
     final monthExpenses = _expenses
         .where((e) => SettlementService.monthKeyForDate(e.date) == monthKey && !e.isSettled)
@@ -1493,7 +1544,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                         // Running Text Ticker for overspent amount
                         Expanded(
                           child: RunningTextTicker(
-                            text: '⚠️ BUDGET EXCEEDED: MAXWIN 104 overspent by ${_settings.currency} ${overspendAmount.toStringAsFixed(2)}! Total spent ${_settings.currency} ${spentMonth.toStringAsFixed(0)} / Budget ${_settings.currency} ${totalBudget.toStringAsFixed(0)} • Each member share: ${_settings.currency} ${(overspendAmount / (_members.isNotEmpty ? _members.length : 1)).toStringAsFixed(2)} • Tap to settle',
+                            text: '⚠️ BUDGET EXCEEDED: MAXWIN 104 overspent by ${_settings.currency} ${overspendAmount.toStringAsFixed(2)}! Total spent ${_settings.currency} ${spentMonth.toStringAsFixed(0)} / Budget ${_settings.currency} ${totalBudget.toStringAsFixed(0)} • Each member share: ${_settings.currency} ${(overspendAmount / splitDivisor).toStringAsFixed(2)} • Tap to settle',
                             style: const TextStyle(
                               fontFamily: 'Inter',
                               fontSize: 12,
@@ -1922,7 +1973,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            'Total Overspent: ${_settings.currency} ${overspendAmount.toStringAsFixed(2)}  •  ${_settings.currency} ${(overspendAmount / (_members.isNotEmpty ? _members.length : 1)).toStringAsFixed(2)} / member',
+                                            'Total Overspent: ${_settings.currency} ${overspendAmount.toStringAsFixed(2)}  •  ${_settings.currency} ${(overspendAmount / splitDivisor).toStringAsFixed(2)} / member',
                                             style: TextStyle(
                                               fontFamily: 'Inter',
                                               fontSize: 11,
@@ -3078,6 +3129,31 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                           child: Text('No notices posted. Tap icon in topbar to create one.', style: TextStyle(color: AppTheme.mutedSlate, fontSize: 12)),
                         ),
                       ),
+
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF25D366),
+                          foregroundColor: Colors.black,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                        ),
+                        icon: const Icon(Icons.campaign_rounded, size: 19),
+                        label: const Text(
+                          'WhatsApp Broadcast to All Registered Members',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 12.5),
+                        ),
+                        onPressed: () => WhatsAppHelper.showCustomBroadcastSheet(
+                          context: context,
+                          members: _members,
+                          senderName: widget.storage.getLoggedInMember()?.name,
+                        ),
+                      ),
+                    ),
 
                     const SizedBox(height: 24),
                   ],

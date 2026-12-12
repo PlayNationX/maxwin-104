@@ -17,6 +17,7 @@ import 'package:homsy_app/services/rotation_service.dart';
 import 'package:homsy_app/services/settlement_service.dart';
 import 'package:homsy_app/services/audio_service.dart';
 import 'package:homsy_app/models/company_settings.dart';
+import 'package:homsy_app/widgets/global_expense_dialog.dart';
 import 'package:homsy_app/constants/expense_categories.dart';
 import 'package:homsy_app/models/expense_item.dart';
 import 'package:homsy_app/utils/bundled_catalogue_assets.dart';
@@ -1301,5 +1302,200 @@ void main() {
     expect(find.text('Check for Updates Now'), findsOneWidget);
     expect(find.text('GitHub Repo: sabith/maxwin-104 (Edit)'), findsOneWidget);
     expect(find.textContaining(AppReleaseConfig.displayVersion), findsWidgets);
+  });
+
+  test('Viewer member role is excluded from budget allowance, overspend splits, settlements & all chore rotations', () {
+    final settings = CompanySettings(allowancePerMember: 250.0);
+    const m1 = Member(
+      id: 'm1',
+      name: 'SABITH',
+      role: 'Admin',
+      colorValue: 0xFF10B981,
+      offDay: 'Friday',
+      bathroomGroup: 1,
+      roomNumber: 1,
+    );
+    const m2 = Member(
+      id: 'm2',
+      name: 'ABEESH',
+      role: 'Member',
+      colorValue: 0xFF3B82F6,
+      offDay: 'Sunday',
+      bathroomGroup: 2,
+      roomNumber: 2,
+    );
+    const viewer = Member(
+      id: 'v1',
+      name: 'MANAGER_VIEWER',
+      role: 'Viewer',
+      colorValue: 0xFF8B5CF6,
+      offDay: 'Friday',
+      bathroomGroup: 1,
+      roomNumber: 1,
+      outstandingBalance: 100.0,
+    );
+    expect(viewer.isViewer, isTrue);
+    expect(viewer.participatesInDutiesAndFinances, isFalse);
+
+    final members = [m1, m2, viewer];
+    final expenses = [
+      ExpenseItem(
+        id: 'exp1',
+        title: 'Monthly Purchase',
+        amount: 600.0,
+        category: 'Grocery',
+        date: DateTime(2026, 12, 12),
+        monthKey: '2026-12',
+        paymentMethod: 'Company Credit Card',
+        paidByMemberId: 'company',
+        splitMemberIds: const ['m1', 'm2'],
+      ),
+    ];
+
+    final summary = SettlementService.calculate(
+      targetMonthKey: '2026-12',
+      members: members,
+      settings: settings,
+      expenses: expenses,
+      extraBudgets: const [],
+      overspendPaymentsByMonth: const {},
+      customPaymentsByMonth: const {},
+      forwardedBalancesByMonth: const {},
+      memberPaymentHistory: const [],
+      archivedSettlements: const [],
+      openingClearedMemberIds: const {},
+      now: DateTime(2026, 12, 12),
+    );
+    // Budget must be 250 * 2 = 500 (NOT 750), overspend 100 split by 2 = 50/member, viewer omitted
+    expect(summary.totalBudget, closeTo(500.0, 0.01));
+    expect(summary.totalOverspend, closeTo(100.0, 0.01));
+    expect(summary.overspendPerMember, closeTo(50.0, 0.01));
+    expect(summary.memberCalculations.map((c) => c.member.id).toList(), ['m1', 'm2']);
+
+    // Across 30 days, Viewer must NEVER be assigned kitchen, laundry, bathroom, or room chores
+    for (int d = 1; d <= 30; d++) {
+      final date = DateTime(2026, 12, d);
+      final duties = RotationService.getDutiesForDate(date, members);
+      expect(duties.kitchenMember?.id == 'v1', isFalse);
+      expect(duties.laundryMembers.any((m) => m.id == 'v1'), isFalse);
+      expect(duties.bathroom1Member?.id == 'v1', isFalse);
+      expect(duties.bathroom2Member?.id == 'v1', isFalse);
+      expect(duties.room1Member?.id == 'v1', isFalse);
+      expect(RotationService.getWeeklyBathroomCleaner(1, date, members)?.id == 'v1', isFalse);
+      expect(RotationService.getWeeklyRoomCleaner(1, date, members)?.id == 'v1', isFalse);
+    }
+  });
+
+  testWidgets('WhatsApp Broadcast sheet lists registered numbers and Expense Description saves & displays in Transactions', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+    const m1 = Member(
+      id: 'm1',
+      name: 'SABITH',
+      role: 'Admin',
+      colorValue: 0xFF10B981,
+      phoneNumber: '+971 50 111 2222',
+    );
+    const m2 = Member(
+      id: 'm2',
+      name: 'GIREESH',
+      role: 'Member',
+      colorValue: 0xFF06B6D4,
+      aaniMobile: '0551234567',
+    );
+    const noPhone = Member(
+      id: 'm3',
+      name: 'NO_PHONE',
+      role: 'Viewer',
+      colorValue: 0xFF8B5CF6,
+    );
+    await storage.saveMembers([m1, m2, noPhone]);
+    await storage.setLoggedInMemberId('m1');
+
+    // 1. WhatsAppHelper filters & formats broadcast messages properly
+    final reg = WhatsAppHelper.registeredWhatsAppMembers([m1, m2, noPhone]);
+    expect(reg.map((m) => m.id).toList(), ['m1', 'm2']);
+    final msg = WhatsAppHelper.buildBroadcastMessage(
+      rawMessage: 'Flat meeting at 9 PM',
+      recipient: m2,
+      senderName: 'SABITH',
+    );
+    expect(msg, contains('Hi GIREESH'));
+    expect(msg, contains('Flat meeting at 9 PM'));
+
+    // 2. Open WhatsApp Broadcast sheet cleanly
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ElevatedButton(
+                    onPressed: () => WhatsAppHelper.showCustomBroadcastSheet(
+                      context: ctx,
+                      members: [m1, m2, noPhone],
+                      senderName: 'SABITH',
+                    ),
+                    child: const Text('Open Broadcast'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => showGlobalExpenseDialog(
+                      context: ctx,
+                      storage: storage,
+                    ),
+                    child: const Text('Open Add Expense'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open Broadcast'));
+    await tester.pumpAndSettle();
+    expect(find.text('WhatsApp Broadcast (All Members)'), findsOneWidget);
+    expect(find.textContaining('2 registered WhatsApp number(s)'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('WhatsApp Broadcast (All Members)'), findsNothing);
+
+    // 3. Open Add Expense dialog, enter Amount, Title, and Description, then save & verify in Transactions
+    await tester.tap(find.text('Open Add Expense'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Description'));
+    expect(find.text('Description'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, '0.00'), '45.00');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'e.g. Nesto, Gas Refill, WiFi'),
+      'Nesto',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Add expense description, purpose, or remarks...'),
+      'Monthly water bottles and detergent',
+    );
+
+    await tester.drag(find.byType(SingleChildScrollView).last, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final saveFinder = find.text('Save Expense');
+    await tester.ensureVisible(saveFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(saveFinder);
+    await tester.pumpAndSettle();
+
+    final savedExpenses = storage.getExpenses();
+    expect(savedExpenses.length, 1);
+    expect(savedExpenses.first.notes, 'Monthly water bottles and detergent');
+
+    // Verify description displays in FinancesScreen Transactions tab
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: FinancesScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Transactions'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Monthly water bottles and detergent'), findsOneWidget);
   });
 }

@@ -9,6 +9,7 @@ import '../models/member.dart';
 import '../services/storage_service.dart';
 import '../services/cloud_sync_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/whatsapp_helper.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/universal_image.dart';
 
@@ -560,6 +561,62 @@ class _MembersScreenState extends State<MembersScreen> {
                       ),
                       const SizedBox(height: 12),
 
+                      // Role Selection: Member, Admin, or Viewer (Viewer = excluded from chores & finances)
+                      const Text(
+                        'Member Role:',
+                        style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          for (final roleOpt in ['Member', 'Admin', 'Viewer']) ...[
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(right: roleOpt == 'Viewer' ? 0 : 8),
+                                child: ChoiceChip(
+                                  selected: chosenRole == roleOpt,
+                                  label: SizedBox(
+                                    width: double.infinity,
+                                    child: Text(roleOpt, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+                                  ),
+                                  selectedColor: roleOpt == 'Viewer'
+                                      ? AppTheme.electricPurple
+                                      : (roleOpt == 'Admin' ? AppTheme.emeraldGreen : AppTheme.brightCyan),
+                                  backgroundColor: isDark ? const Color(0xFF1B1A22) : const Color(0xFFF1F5F2),
+                                  labelStyle: TextStyle(
+                                    color: chosenRole == roleOpt
+                                        ? (roleOpt == 'Member' ? Colors.black : Colors.white)
+                                        : (isDark ? AppTheme.crispWhite : AppTheme.lightTextDark),
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  onSelected: (val) {
+                                    if (val) setModalState(() => chosenRole = roleOpt);
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (chosenRole == 'Viewer') ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.electricPurple.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppTheme.electricPurple.withOpacity(0.4)),
+                          ),
+                          child: const Text(
+                            'Viewer Account: Can log in with their PIN to view everything, but is completely excluded from budget allowance, expense splits, settlements & chore duties.',
+                            style: TextStyle(fontSize: 11, color: AppTheme.electricPurple, fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+
+                      if (chosenRole != 'Viewer') ...[
                       // Shop Off-Day Prompt (Friday or Sunday)
                       const Text(
                         'Shop Weekly Day Off (Bathroom cleaning day):',
@@ -668,21 +725,6 @@ class _MembersScreenState extends State<MembersScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // Role: Admin vs Member
-                      Row(
-                        children: [
-                          const Text('Admin Privileges: ', style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w500, fontSize: 13)),
-                          Switch(
-                            value: chosenRole == 'Admin',
-                            activeColor: AppTheme.brightCyan,
-                            onChanged: (val) {
-                              setModalState(() => chosenRole = val ? 'Admin' : 'Member');
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
                       // Vacation Mode Switch in Edit Dialog
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -704,6 +746,7 @@ class _MembersScreenState extends State<MembersScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
+                      ],
 
                       // Color picker
                       const Text('Avatar Color:', style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600, fontSize: 13)),
@@ -858,7 +901,10 @@ class _MembersScreenState extends State<MembersScreen> {
                             if (name.isEmpty) return;
 
                             final rawBal = double.tryParse(balanceController.text.trim()) ?? 0.0;
-                            final computedBal = rawBal == 0.0 ? 0.0 : (isPositiveDebt ? rawBal.abs() : -rawBal.abs());
+                            final isViewerRole = chosenRole == 'Viewer';
+                            final computedBal = isViewerRole
+                                ? 0.0
+                                : (rawBal == 0.0 ? 0.0 : (isPositiveDebt ? rawBal.abs() : -rawBal.abs()));
 
                             final member = Member(
                               id: existing?.id ?? const Uuid().v4(),
@@ -872,13 +918,13 @@ class _MembersScreenState extends State<MembersScreen> {
                               roomNumber: chosenRoom,
                               kitchenOrderIndex: existing?.kitchenOrderIndex ?? _members.length,
                               laundryOrderIndex: existing?.laundryOrderIndex ?? _members.length,
-                              laundryDay: existing?.laundryDay,
+                              laundryDay: isViewerRole ? null : existing?.laundryDay,
                               bathroomOrderIndex: existing?.bathroomOrderIndex ?? _members.length,
                               roomOrderIndex: existing?.roomOrderIndex ?? _members.length,
                               iban: ibanController.text.trim().isNotEmpty ? ibanController.text.trim() : null,
                               aaniMobile: aaniController.text.trim().isNotEmpty ? aaniController.text.trim() : null,
                               phoneNumber: phone.isNotEmpty ? phone : null,
-                              isOnVacation: chosenVacation,
+                              isOnVacation: isViewerRole ? false : chosenVacation,
                               outstandingBalance: computedBal,
                             );
 
@@ -954,6 +1000,25 @@ class _MembersScreenState extends State<MembersScreen> {
           ),
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: SizedBox(
+              width: 34,
+              height: 36,
+              child: IconButton(
+                tooltip: 'WhatsApp Broadcast All',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                splashRadius: 18,
+                icon: const Icon(Icons.campaign_rounded, color: Color(0xFF25D366), size: 21),
+                onPressed: () => WhatsAppHelper.showCustomBroadcastSheet(
+                  context: context,
+                  members: _members,
+                  senderName: _currentMember?.name,
+                ),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ListenableBuilder(
@@ -1061,7 +1126,17 @@ class _MembersScreenState extends State<MembersScreen> {
                                   ),
                                   child: const Text('ADMIN', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.emeraldGreen)),
                                 ),
-                              if (m.isOnVacation)
+                              if (m.isViewer)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.electricPurple.withOpacity(0.15),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: AppTheme.electricPurple.withOpacity(0.45)),
+                                  ),
+                                  child: const Text('VIEWER', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.electricPurple)),
+                                ),
+                              if (m.isOnVacation && !m.isViewer)
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
@@ -1075,7 +1150,9 @@ class _MembersScreenState extends State<MembersScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'PIN: ${m.pin} • Room ${m.roomNumber} • Bathroom ${m.bathroomGroup} • Day Off: ${m.offDay}${m.isOnVacation ? " • Excluded" : ""}',
+                            m.isViewer
+                                ? 'PIN: ${m.pin} • View-Only (Excluded from chores & budget)'
+                                : 'PIN: ${m.pin} • Room ${m.roomNumber} • Bathroom ${m.bathroomGroup} • Day Off: ${m.offDay}${m.isOnVacation ? " • Excluded" : ""}',
                             style: const TextStyle(fontSize: 11.5, color: AppTheme.mutedSlate),
                           ),
                           const SizedBox(height: 2),
@@ -1167,8 +1244,9 @@ class _MembersScreenState extends State<MembersScreen> {
                     if (_isAdmin)
                       Row(
                         children: [
-                          IconButton(
-                            tooltip: m.isOnVacation ? 'End Vacation' : 'Put on Vacation',
+                          if (!m.isViewer)
+                            IconButton(
+                              tooltip: m.isOnVacation ? 'End Vacation' : 'Put on Vacation',
                             icon: Icon(
                               m.isOnVacation ? Icons.beach_access_rounded : Icons.beach_access_outlined,
                               color: m.isOnVacation ? AppTheme.brightOrange : AppTheme.mutedSlate,

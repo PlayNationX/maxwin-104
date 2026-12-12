@@ -150,6 +150,8 @@ class SettlementService {
   }) {
     final refNow = now ?? DateTime.now();
     final currentKey = monthKeyForDate(refNow);
+    // Exclude Viewer-only members from all financial budget, overspend & settlement math
+    final participantMembers = members.where((m) => !m.isViewer).toList();
 
     // Index archived records by monthKey
     final Map<String, Map<String, dynamic>> archivedByMonth = {};
@@ -216,7 +218,7 @@ class SettlementService {
     // Determine initial opening balance and entry month for each member
     final Map<String, double> initialOpeningByMember = {};
     final Map<String, String> openingEntryMonthByMember = {};
-    for (final m in members) {
+    for (final m in participantMembers) {
       if (m.outstandingBalance.abs() > 0.01) {
         initialOpeningByMember[m.id] = m.outstandingBalance;
         openingEntryMonthByMember[m.id] = sortedMonths.first;
@@ -229,7 +231,7 @@ class SettlementService {
       }
     }
 
-    final activeMembersCount = members.where((m) => !m.isOnVacation).length;
+    final activeMembersCount = participantMembers.where((m) => !m.isOnVacation).length;
 
     // Precompute monthly purchase metrics
     final Map<String, _MonthMetrics> metricsByMonth = {};
@@ -238,13 +240,13 @@ class SettlementService {
       final compCard = mExps.where((e) => e.isCompanyCard).fold(0.0, (s, e) => s + e.amount);
       final oopTotal = mExps.where((e) => !e.isCompanyCard).fold(0.0, (s, e) => s + e.amount);
       final totalSpent = compCard + oopTotal;
-      final baseBudget = settings.allowancePerMember * members.length;
+      final baseBudget = settings.allowancePerMember * participantMembers.length;
       final extra = extraByMonth[mk] ?? 0.0;
       final totalBudget = baseBudget + extra;
       final totalOverspend = totalSpent > totalBudget ? (totalSpent - totalBudget) : 0.0;
       final rawShare = activeMembersCount > 0
           ? totalOverspend / activeMembersCount
-          : (members.isNotEmpty ? totalOverspend / members.length : 0.0);
+          : (participantMembers.isNotEmpty ? totalOverspend / participantMembers.length : 0.0);
 
       final archivedRec = archivedByMonth[mk];
       final sharePerMember = (archivedRec != null && archivedRec['sharePerMember'] is num)
@@ -267,14 +269,14 @@ class SettlementService {
     final Map<String, double> carryBeforeTarget = {};
     final Map<String, _MemberMonthSnapshot> targetSnapshots = {};
     final Map<String, List<_MemberMonthSnapshot>> snapshotsByMember = {
-      for (final m in members) m.id: [],
+      for (final m in participantMembers) m.id: [],
     };
 
     final Map<String, double> runningCarryByMember = {
-      for (final m in members) m.id: 0.0,
+      for (final m in participantMembers) m.id: 0.0,
     };
     final Map<String, bool> priorActivityByMember = {
-      for (final m in members) m.id: false,
+      for (final m in participantMembers) m.id: false,
     };
 
     for (final mk in sortedMonths) {
@@ -288,7 +290,7 @@ class SettlementService {
       final closed = (mk == targetMonthKey && forceCloseTargetMonth) ||
           isCycleClosed(monthKey: mk, now: refNow, archivedMonthKeys: archivedKeys);
 
-      for (final m in members) {
+      for (final m in participantMembers) {
         double forwardedIn = runningCarryByMember[m.id] ?? 0.0;
         double openingHere = 0.0;
 
@@ -394,7 +396,7 @@ class SettlementService {
     final targetClosed = (forceCloseTargetMonth) ||
         isCycleClosed(monthKey: targetMonthKey, now: refNow, archivedMonthKeys: archivedKeys);
 
-    for (final m in members) {
+    for (final m in participantMembers) {
       final snap = targetSnapshots[m.id]!;
       final memberSnaps = snapshotsByMember[m.id]!;
       double netToPay = snap.dueInMonth;

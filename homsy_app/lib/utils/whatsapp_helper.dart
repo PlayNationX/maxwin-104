@@ -239,12 +239,348 @@ class WhatsAppHelper {
                                         dutyTitle: item.dutyTitle,
                                         date: date,
                                       );
-                                      await openChat(
-                                        phone: item.member.phoneNumber,
-                                        message: msg,
-                                        context: context,
-                                      );
+                                        await openChat(
+                                          phone: item.member.phoneNumber,
+                                          message: msg,
+                                          context: context,
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+  }
+
+  /// Returns members that have a valid registered WhatsApp/contact mobile number.
+  static List<Member> registeredWhatsAppMembers(List<Member> members) {
+    return members.where((m) {
+      final raw = (m.phoneNumber != null && m.phoneNumber!.trim().isNotEmpty)
+          ? m.phoneNumber!
+          : (m.aaniMobile ?? '');
+      return normalizePhoneDigits(raw).length >= 7;
+    }).toList();
+  }
+
+  /// Formats a broadcast message optionally personalized for [recipient].
+  static String buildBroadcastMessage({
+    required String rawMessage,
+    Member? recipient,
+    bool personalize = true,
+    String? senderName,
+  }) {
+    final trimmed = rawMessage.trim();
+    if (trimmed.isEmpty) return '';
+    final prefix = (personalize && recipient != null) ? 'Hi ${recipient.name} 👋,\n\n' : '';
+    final footer = (senderName != null && senderName.trim().isNotEmpty)
+        ? '\n\n— Sent via MAXWIN 104 ($senderName)'
+        : '\n\n— MAXWIN 104';
+    return '$prefix$trimmed$footer';
+  }
+
+  /// Opens a WhatsApp Broadcast Composer & Dispatcher for all registered member numbers.
+  static Future<void> showCustomBroadcastSheet({
+    required BuildContext context,
+    required List<Member> members,
+    String? senderName,
+    String? initialMessage,
+  }) async {
+    final withPhone = registeredWhatsAppMembers(members);
+    final withoutPhone = members.where((m) => !withPhone.any((p) => p.id == m.id)).toList();
+    final msgCtrl = TextEditingController(text: initialMessage ?? '');
+    final selectedIds = withPhone.map((m) => m.id).toSet();
+    final sentIds = <String>{};
+    bool personalize = true;
+    final isDark = AppTheme.isDark(context);
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppTheme.surfaceColor(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) {
+          final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+          final bottomPad = MediaQuery.viewPaddingOf(ctx).bottom;
+          final activeTargets = withPhone.where((m) => selectedIds.contains(m.id)).toList();
+          final nextUnsent = activeTargets.where((m) => !sentIds.contains(m.id)).toList();
+
+          Future<void> sendToMember(Member m) async {
+            final text = msgCtrl.text.trim();
+            if (text.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Please enter a message to broadcast first.'),
+                  backgroundColor: AppTheme.brightRed,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+              return;
+            }
+            setModalState(() => sentIds.add(m.id));
+            final phone = (m.phoneNumber != null && m.phoneNumber!.trim().isNotEmpty)
+                ? m.phoneNumber!
+                : m.aaniMobile;
+            final formatted = buildBroadcastMessage(
+              rawMessage: text,
+              recipient: m,
+              personalize: personalize,
+              senderName: senderName,
+            );
+            await openChat(phone: phone, message: formatted, context: context);
+          }
+
+          return SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(18, 16, 18, bottomInset + bottomPad + 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        AppTheme.neonBadge(
+                          icon: Icons.campaign_rounded,
+                          color: const Color(0xFF25D366),
+                          size: 38,
+                          iconSize: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'WhatsApp Broadcast (All Members)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 15),
+                              ),
+                              Text(
+                                '${withPhone.length} registered WhatsApp number(s) • ${sentIds.length}/${activeTargets.length} sent',
+                                style: const TextStyle(fontSize: 11, color: AppTheme.mutedSlate),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: msgCtrl,
+                      minLines: 2,
+                      maxLines: 4,
+                      onChanged: (_) => setModalState(() {}),
+                      style: TextStyle(fontSize: 13, color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark),
+                      decoration: InputDecoration(
+                        labelText: 'Broadcast Message',
+                        hintText: 'Write message to send to all registered WhatsApp numbers...',
+                        filled: true,
+                        fillColor: isDark ? const Color(0xFF1B1A22) : const Color(0xFFF1F5F2),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final preset in [
+                            ('📢 Notice', 'Important MAXWIN 104 announcement: '),
+                            ('💳 Payment', 'Friendly reminder to clear this month’s pending accommodation balance via Cash / AANI.'),
+                            ('🧹 Clean', 'Please remember to complete your assigned cleaning & laundry duty on time today!'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                label: Text(preset.$1, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                onPressed: () => setModalState(() => msgCtrl.text = preset.$2),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Checkbox(
+                                value: personalize,
+                                activeColor: const Color(0xFF25D366),
+                                visualDensity: VisualDensity.compact,
+                                onChanged: (v) => setModalState(() => personalize = v ?? true),
+                              ),
+                              const Expanded(
+                                child: Text(
+                                  'Personalize with member name',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.copy_rounded, size: 15),
+                          label: const Text('Copy', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                          onPressed: () async {
+                            final text = msgCtrl.text.trim();
+                            if (text.isEmpty) return;
+                            await Clipboard.setData(
+                              ClipboardData(
+                                text: buildBroadcastMessage(
+                                  rawMessage: text,
+                                  personalize: false,
+                                  senderName: senderName,
+                                ),
+                              ),
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Broadcast text copied to clipboard!'),
+                                  backgroundColor: AppTheme.brightGreen,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    if (nextUnsent.isNotEmpty) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF25D366),
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                          ),
+                          icon: const Icon(Icons.send_rounded, size: 17),
+                          label: Text(
+                            'Send Next: ${nextUnsent.first.name} (${nextUnsent.length} left)',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                          ),
+                          onPressed: () => sendToMember(nextUnsent.first),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (withPhone.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 20),
+                        child: Center(
+                          child: Text(
+                            'No members have a registered WhatsApp / phone number yet.',
+                            style: TextStyle(fontSize: 12, color: AppTheme.mutedSlate),
+                          ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: withPhone.length + withoutPhone.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 6),
+                          itemBuilder: (_, idx) {
+                            if (idx >= withPhone.length) {
+                              final noPhoneMember = withoutPhone[idx - withPhone.length];
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: (isDark ? const Color(0xFF1B1A22) : const Color(0xFFF8FAFC)).withOpacity(0.55),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  children: [
+                                    MemberAvatar(member: noPhoneMember, size: 28),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${noPhoneMember.name} • No phone registered',
+                                        style: const TextStyle(fontSize: 11, color: AppTheme.mutedSlate),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            final m = withPhone[idx];
+                            final isSelected = selectedIds.contains(m.id);
+                            final isSent = sentIds.contains(m.id);
+                            final rawNum = (m.phoneNumber != null && m.phoneNumber!.trim().isNotEmpty)
+                                ? m.phoneNumber!
+                                : m.aaniMobile!;
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: isDark ? const Color(0xFF1B1A22) : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSent ? AppTheme.brightGreen : AppTheme.borderColor(context),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: isSelected,
+                                    activeColor: const Color(0xFF25D366),
+                                    visualDensity: VisualDensity.compact,
+                                    onChanged: (v) {
+                                      setModalState(() {
+                                        if (v == true) {
+                                          selectedIds.add(m.id);
+                                        } else {
+                                          selectedIds.remove(m.id);
+                                        }
+                                      });
                                     },
+                                  ),
+                                  MemberAvatar(member: m, size: 28),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                        Text(rawNum, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, color: AppTheme.brightCyan)),
+                                      ],
+                                    ),
+                                  ),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: isSent ? AppTheme.brightGreen : const Color(0xFF25D366),
+                                      foregroundColor: Colors.black,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      minimumSize: Size.zero,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                                    ),
+                                    icon: Icon(isSent ? Icons.check_rounded : Icons.send_rounded, size: 13),
+                                    label: Text(isSent ? 'Sent' : 'Send', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                    onPressed: isSelected ? () => sendToMember(m) : null,
                                   ),
                                 ],
                               ),

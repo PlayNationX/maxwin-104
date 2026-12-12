@@ -406,10 +406,25 @@ class _AppOpeningScreenState extends State<AppOpeningScreen> with SingleTickerPr
                                           ),
                                         ),
                                       ],
+                                      if (m.isViewer) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.electricPurple.withOpacity(0.18),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(color: AppTheme.electricPurple, width: 0.8),
+                                          ),
+                                          child: const Text(
+                                            'Viewer',
+                                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.electricPurple),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                   Text(
-                                    '${m.displayPhone} • Bath ${m.bathroomGroup}',
+                                    m.isViewer ? '${m.displayPhone} • View-Only' : '${m.displayPhone} • Bath ${m.bathroomGroup}',
                                     style: const TextStyle(fontFamily: 'Inter', fontSize: 11, color: AppTheme.mutedSlate),
                                   ),
                                 ],
@@ -806,11 +821,26 @@ class _AppOpeningScreenState extends State<AppOpeningScreen> with SingleTickerPr
                                         ),
                                       ),
                                     ],
+                                    if (m.isViewer) ...[
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.electricPurple.withOpacity(0.18),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: AppTheme.electricPurple, width: 0.8),
+                                        ),
+                                        child: const Text(
+                                          'Viewer',
+                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.electricPurple),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${m.displayPhone} • Bathroom ${m.bathroomGroup}',
+                                  m.isViewer ? '${m.displayPhone} • View-Only' : '${m.displayPhone} • Bathroom ${m.bathroomGroup}',
                                   style: const TextStyle(fontFamily: 'Inter', fontSize: 11.5, color: AppTheme.mutedSlate),
                                 ),
                               ],

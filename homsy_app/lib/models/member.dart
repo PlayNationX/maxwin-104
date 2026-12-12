@@ -2,7 +2,7 @@ class Member {
   final String id;
   final String name;
   final String pin; // 4-digit PIN
-  final String role; // 'Admin' or 'Member'
+  final String role; // 'Admin', 'Member', or 'Viewer'
   final String? photoPath; // Local image path or avatar identifier
   final int colorValue;
   final String offDay; // 'Friday' or 'Sunday'
@@ -44,6 +44,8 @@ class Member {
   });
 
   bool get isAdmin => role == 'Admin';
+  bool get isViewer => role == 'Viewer';
+  bool get participatesInDutiesAndFinances => !isViewer;
   String get displayPhone => (phoneNumber != null && phoneNumber!.isNotEmpty)
       ? phoneNumber!
       : (aaniMobile != null && aaniMobile!.isNotEmpty)
