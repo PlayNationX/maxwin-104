@@ -17,6 +17,7 @@ import '../widgets/app_update_dialog.dart';
 import '../widgets/fridge_qr_poster_dialog.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/member_photo_editor.dart';
+import '../widgets/member_vacation_dialog.dart';
 import '../widgets/settings_animated_widgets.dart';
 import '../main.dart';
 import 'members_screen.dart';
@@ -3577,50 +3578,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
 
           // =========================================================================
-          // REQUIREMENT 10: Gas Cylinder Depletion Threshold (Admin Only)
+          // REQUIREMENT 10: Gas Cylinder Lifespan & Alert (10 to 20 Days, Admin Only)
           // =========================================================================
-          _buildAccordionSection(
-            key: 'gas',
-            icon: Icons.local_fire_department_rounded,
-            iconColor: AppTheme.brightOrange,
-            isAdminSection: true,
-            title: 'Gas Cylinder Depletion Threshold',
-            subtitle: 'Trigger alert after ${_settings.gasAlertDaysThreshold} days of usage',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Adjust when MAXWIN 104 triggers the early gas replenishment warning before the steppini spare runs out.',
-                  style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppTheme.mutedSlate),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Alert Trigger Day:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    Text('${_settings.gasAlertDaysThreshold} Days After Refill', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.brightOrange)),
-                  ],
-                ),
-                Slider(
-                  value: _settings.gasAlertDaysThreshold.toDouble(),
-                  min: 15,
-                  max: 40,
-                  divisions: 25,
-                  activeColor: AppTheme.brightOrange,
-                  onChanged: (val) async {
-                    if (!_isAdmin) return;
-                    final updated = _settings.copyWith(gasAlertDaysThreshold: val.round());
-                    await widget.storage.saveSettings(updated);
-                    await _cloudSync.syncNow(widget.storage);
-                    _load();
-                  },
-                ),
-              ],
-            ),
-          ),
+          () {
+            final clampedGasDays = _settings.gasAlertDaysThreshold.clamp(10, 20);
+            return _buildAccordionSection(
+              key: 'gas',
+              icon: Icons.local_fire_department_rounded,
+              iconColor: AppTheme.brightOrange,
+              isAdminSection: true,
+              title: 'Gas Cylinder Lifespan',
+              subtitle: 'Cylinder lifespan & alert set to $clampedGasDays days (10–20d)',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Set gas cylinder lifespan (10 to 20 days). MAXWIN 104 warns early in the final 3 days or once usage reaches this threshold.',
+                    style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppTheme.mutedSlate),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Lifespan & Alert Day:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text('$clampedGasDays Days', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.brightOrange)),
+                    ],
+                  ),
+                  Slider(
+                    value: clampedGasDays.toDouble(),
+                    min: 10,
+                    max: 20,
+                    divisions: 10,
+                    label: '$clampedGasDays Days',
+                    activeColor: AppTheme.brightOrange,
+                    onChanged: (val) async {
+                      if (!_isAdmin) return;
+                      await widget.storage.setGasLifespanDays(val.round());
+                      await _cloudSync.syncNow(widget.storage);
+                      _load();
+                    },
+                  ),
+                ],
+              ),
+            );
+          }(),
 
           // =========================================================================
-          // REQUIREMENT 11: Vacation Mode Manager (Admin Only)
+          // REQUIREMENT 11: Vacation Mode Manager (Admin Only, Past/Custom Dates)
           // =========================================================================
           _buildAccordionSection(
             key: 'vacation',
@@ -3628,7 +3632,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             iconColor: AppTheme.brightOrange,
             isAdminSection: true,
             title: 'Vacation Mode Manager',
-            subtitle: 'Temporarily disable flatmates & skip duty turns',
+            subtitle: 'Mark leave dates & pro-rate ongoing mess share by days',
             headerTrailing: Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
@@ -3645,7 +3649,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'When an auto parts staff member travels for annual leave, toggle vacation mode so the app automatically skips them in Kitchen & Laundry rotations.',
+                  'Toggle vacation mode and pick the departure date (including past dates). Kitchen duties skip leave days while ongoing mess extra charges pro-rate by active days.',
                   style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: AppTheme.mutedSlate),
                 ),
                 const SizedBox(height: 12),
@@ -3658,14 +3662,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            MemberAvatar(member: m, size: 28),
-                            const SizedBox(width: 8),
-                            Text(m.name, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark)),
-                          ],
+                        MemberAvatar(member: m, size: 28),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                m.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark),
+                              ),
+                              if (m.isOnVacation)
+                                GestureDetector(
+                                  onTap: () async {
+                                    if (!_isAdmin) return;
+                                    final picked = await MemberVacationDialog.showStartDateDialog(
+                                      context,
+                                      member: m,
+                                      isEditingExisting: true,
+                                    );
+                                    if (picked != null) {
+                                      await widget.storage.updateMemberVacationStartDate(m.id, picked);
+                                      await _cloudSync.syncNow(widget.storage, pushFirst: true);
+                                      _load();
+                                    }
+                                  },
+                                  child: Text(
+                                    'Since ${m.vacationStartDate ?? "Today"} • Tap to change date',
+                                    style: const TextStyle(fontSize: 10.5, color: AppTheme.brightOrange, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                         Switch(
                           value: m.isOnVacation,
@@ -3677,8 +3708,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               );
                               return;
                             }
-                            await widget.storage.setMemberVacation(m.id, val);
-                            await _cloudSync.syncNow(widget.storage);
+                            if (val) {
+                              final startDate = await MemberVacationDialog.showStartDateDialog(
+                                context,
+                                member: m,
+                              );
+                              if (startDate == null) return;
+                              await widget.storage.setMemberVacation(m.id, true, vacationDate: startDate);
+                            } else {
+                              final returnDate = await MemberVacationDialog.showReturnDateDialog(
+                                context,
+                                member: m,
+                              );
+                              if (returnDate == null) return;
+                              await widget.storage.setMemberVacation(m.id, false, vacationDate: returnDate);
+                            }
+                            await _cloudSync.syncNow(widget.storage, pushFirst: true);
                             _load();
                           },
                         ),

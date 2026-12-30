@@ -21,6 +21,8 @@ class MemberCycleCalculation {
   final double netAmountToPay;
   final bool isPaid;
   final double endOfCycleCarryOut;
+  final int activeDays;
+  final int totalDaysInMonth;
 
   const MemberCycleCalculation({
     required this.member,
@@ -40,6 +42,8 @@ class MemberCycleCalculation {
     required this.netAmountToPay,
     required this.isPaid,
     required this.endOfCycleCarryOut,
+    this.activeDays = 0,
+    this.totalDaysInMonth = 0,
   });
 }
 
@@ -122,6 +126,79 @@ class SettlementService {
 
   static List<ExpenseItem> expensesForMonth(List<ExpenseItem> expenses, String monthKey) {
     return expenses.where((e) => monthKeyForDate(e.date) == monthKey).toList();
+  }
+
+  static int daysInMonthKey(String monthKey) {
+    final parts = monthKey.split('-');
+    if (parts.length == 2) {
+      final y = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (y != null && m != null && m >= 1 && m <= 12) {
+        return DateTime(y, m + 1, 0).day;
+      }
+    }
+    return 30;
+  }
+
+  /// Counts how many calendar days in [monthKey] member [m] used the mess
+  /// (i.e. NOT inside any vacation interval `[start, end)`).
+  ///
+  /// Example: went on vacation `2026-12-21` -> days Dec 1..20 are active (20 days),
+  /// Dec 21..31 are vacation days (0 mess charge).
+  static int activeMessDaysInMonth(Member m, String monthKey) {
+    if (m.isViewer) return 0;
+    final parts = monthKey.split('-');
+    if (parts.length != 2) return m.isOnVacation ? 0 : 30;
+    final y = int.tryParse(parts[0]);
+    final mo = int.tryParse(parts[1]);
+    if (y == null || mo == null || mo < 1 || mo > 12) return m.isOnVacation ? 0 : 30;
+
+    final totalDays = DateTime(y, mo + 1, 0).day;
+    final intervals = <({DateTime start, DateTime? end})>[];
+
+    for (final h in m.vacationHistory) {
+      final s = DateTime.tryParse(h['start'] ?? '');
+      final e = DateTime.tryParse(h['end'] ?? '');
+      if (s != null) {
+        intervals.add((
+          start: DateTime(s.year, s.month, s.day),
+          end: e != null ? DateTime(e.year, e.month, e.day) : null,
+        ));
+      }
+    }
+
+    if (m.vacationStartDate != null && m.vacationStartDate!.isNotEmpty) {
+      final s = DateTime.tryParse(m.vacationStartDate!);
+      final e = (m.vacationEndDate != null && m.vacationEndDate!.isNotEmpty)
+          ? DateTime.tryParse(m.vacationEndDate!)
+          : null;
+      if (s != null) {
+        intervals.add((
+          start: DateTime(s.year, s.month, s.day),
+          end: m.isOnVacation ? null : (e != null ? DateTime(e.year, e.month, e.day) : null),
+        ));
+      }
+    }
+
+    if (intervals.isEmpty) {
+      return m.isOnVacation ? 0 : totalDays;
+    }
+
+    int activeCount = 0;
+    for (int d = 1; d <= totalDays; d++) {
+      final dayDate = DateTime(y, mo, d);
+      bool onLeaveToday = false;
+      for (final iv in intervals) {
+        final afterOrOnStart = !dayDate.isBefore(iv.start);
+        final beforeEnd = iv.end == null || dayDate.isBefore(iv.end!);
+        if (afterOrOnStart && beforeEnd) {
+          onLeaveToday = true;
+          break;
+        }
+      }
+      if (!onLeaveToday) activeCount++;
+    }
+    return activeCount;
   }
 
   static bool isCycleClosed({
@@ -231,10 +308,10 @@ class SettlementService {
       }
     }
 
-    final activeMembersCount = participantMembers.where((m) => !m.isOnVacation).length;
-
-    // Precompute monthly purchase metrics
+    // Precompute monthly purchase metrics with day-weighted vacation pro-rating
     final Map<String, _MonthMetrics> metricsByMonth = {};
+    final Map<String, Map<String, int>> activeDaysByMonthMember = {};
+    final Map<String, int> daysInMonthMap = {};
     for (final mk in sortedMonths) {
       final mExps = expensesByMonth[mk] ?? const <ExpenseItem>[];
       final compCard = mExps.where((e) => e.isCompanyCard).fold(0.0, (s, e) => s + e.amount);
@@ -244,14 +321,27 @@ class SettlementService {
       final extra = extraByMonth[mk] ?? 0.0;
       final totalBudget = baseBudget + extra;
       final totalOverspend = totalSpent > totalBudget ? (totalSpent - totalBudget) : 0.0;
-      final rawShare = activeMembersCount > 0
-          ? totalOverspend / activeMembersCount
-          : (participantMembers.isNotEmpty ? totalOverspend / participantMembers.length : 0.0);
+
+      final daysInMo = daysInMonthKey(mk);
+      daysInMonthMap[mk] = daysInMo;
+      final memberDaysMap = <String, int>{};
+      int totalActiveMemberDays = 0;
+      for (final m in participantMembers) {
+        final d = activeMessDaysInMonth(m, mk);
+        memberDaysMap[m.id] = d;
+        totalActiveMemberDays += d;
+      }
+      activeDaysByMonthMember[mk] = memberDaysMap;
+
+      // Full-month equal share per member (vacationers pay activeDays / totalDaysInMonth of this rate)
+      final rawFullMonthShare = totalActiveMemberDays > 0
+          ? totalOverspend * (daysInMo / totalActiveMemberDays)
+          : 0.0;
 
       final archivedRec = archivedByMonth[mk];
       final sharePerMember = (archivedRec != null && archivedRec['sharePerMember'] is num)
           ? (archivedRec['sharePerMember'] as num).toDouble()
-          : rawShare;
+          : rawFullMonthShare;
 
       metricsByMonth[mk] = _MonthMetrics(
         monthKey: mk,
@@ -261,6 +351,7 @@ class SettlementService {
         totalSpent: totalSpent,
         totalOverspend: totalOverspend,
         overspendPerMember: sharePerMember,
+        totalActiveMemberDays: totalActiveMemberDays,
       );
     }
 
@@ -315,7 +406,20 @@ class SettlementService {
         final memberOOP = mExps
             .where((e) => !e.isCompanyCard && e.paidByMemberId == m.id)
             .fold(0.0, (s, e) => s + e.amount);
-        final memberShare = m.isOnVacation ? 0.0 : mm.overspendPerMember;
+        final memberDays = activeDaysByMonthMember[mk]?[m.id] ?? 0;
+        final daysInMo = daysInMonthMap[mk] ?? 30;
+        final archivedRec = archivedByMonth[mk];
+        final archivedMemberShares = archivedRec?['memberShares'];
+        final double memberShare;
+        if (archivedMemberShares is Map && archivedMemberShares[m.id] is num) {
+          memberShare = (archivedMemberShares[m.id] as num).toDouble();
+        } else if (archivedRec != null && archivedRec['sharePerMember'] is num) {
+          memberShare = daysInMo > 0 ? mm.overspendPerMember * (memberDays / daysInMo) : 0.0;
+        } else {
+          memberShare = mm.totalActiveMemberDays > 0
+              ? mm.totalOverspend * (memberDays / mm.totalActiveMemberDays)
+              : 0.0;
+        }
 
         final memberHistory = mPayments
             .where((p) => p['memberId'] == m.id)
@@ -505,6 +609,8 @@ class SettlementService {
         netAmountToPay: netToPay.abs() <= 0.01 ? 0.0 : netToPay,
         isPaid: isPaid,
         endOfCycleCarryOut: snap.endOfCycleCarryOut,
+        activeDays: activeDaysByMonthMember[targetMonthKey]?[m.id] ?? 0,
+        totalDaysInMonth: daysInMonthMap[targetMonthKey] ?? 30,
       ));
     }
 
@@ -535,6 +641,7 @@ class _MonthMetrics {
   final double totalSpent;
   final double totalOverspend;
   final double overspendPerMember;
+  final int totalActiveMemberDays;
 
   const _MonthMetrics({
     required this.monthKey,
@@ -544,6 +651,7 @@ class _MonthMetrics {
     required this.totalSpent,
     required this.totalOverspend,
     required this.overspendPerMember,
+    required this.totalActiveMemberDays,
   });
 }
 

@@ -194,7 +194,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
       final lifespan = widget.storage.getGasLifespanDays();
       final finishDate = lastGas.add(Duration(days: lifespan));
       final daysLeft = finishDate.difference(DateTime(now.year, now.month, now.day)).inDays;
-      if (daysLeft <= 10) {
+      if (daysLeft <= 3) {
         _gasRibbonClosed = false;
       }
     });
@@ -1340,7 +1340,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     final gasFinishDate = lastGasDate.add(Duration(days: gasLifespan));
     final gasDaysInUse = DateTime(now.year, now.month, now.day).difference(lastGasDate).inDays;
     final gasDaysRemaining = (gasLifespan - gasDaysInUse);
-    final showGasWarning = hasRealGas && (gasDaysInUse >= _settings.gasAlertDaysThreshold || gasDaysRemaining <= 10);
+    final showGasWarning = hasRealGas && (gasDaysInUse >= _settings.gasAlertDaysThreshold || gasDaysRemaining <= 3);
 
     // Requirement 4: Etisalat Internet Renewal (Due 15th, warning before 5 days, auto-off after paid)
     final isInternetPaid = widget.storage.isInternetPaidForMonth(monthKey);
@@ -2989,9 +2989,9 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                               minHeight: 8,
                               backgroundColor: isDark ? const Color(0xFF1B1A22) : const Color(0xFFE2EBE5),
                               valueColor: AlwaysStoppedAnimation<Color>(
-                                gasDaysRemaining <= 5
+                                gasDaysRemaining <= 1
                                     ? AppTheme.brightRed
-                                    : (gasDaysRemaining <= 10 ? AppTheme.brightOrange : AppTheme.emeraldGreen),
+                                    : (gasDaysRemaining <= 3 ? AppTheme.brightOrange : AppTheme.emeraldGreen),
                               ),
                             ),
                           ),
@@ -3010,7 +3010,7 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
                                     fontFamily: 'Inter',
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
-                                    color: gasDaysRemaining <= 10 ? AppTheme.brightOrange : (isDark ? AppTheme.crispWhite : AppTheme.lightTextDark),
+                                    color: gasDaysRemaining <= 3 ? AppTheme.brightOrange : (isDark ? AppTheme.crispWhite : AppTheme.lightTextDark),
                                   ),
                                 ),
                               ),

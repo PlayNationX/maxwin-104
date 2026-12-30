@@ -79,6 +79,8 @@ class MemberOverspendStatus {
   final bool openingCleared;
   final double netAmountToPay;
   final bool isPaid;
+  final int activeDays;
+  final int totalDaysInMonth;
 
   MemberOverspendStatus({
     required this.member,
@@ -96,6 +98,8 @@ class MemberOverspendStatus {
     this.openingCleared = false,
     required this.netAmountToPay,
     required this.isPaid,
+    this.activeDays = 0,
+    this.totalDaysInMonth = 0,
   });
 }
 
@@ -418,12 +422,8 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
 
   double get _totalSpentMonth => _usedCompanyCard + _memberOutofPocket;
 
-  List<Member> get _activeMembers => _financeMembers.where((m) => !m.isOnVacation).toList();
   double get _totalOverspend => _totalSpentMonth > _totalBudget ? (_totalSpentMonth - _totalBudget) : 0.0;
-  double get _overspendPerMember {
-    final active = _activeMembers;
-    return active.isNotEmpty ? (_totalOverspend / active.length) : (_financeMembers.isNotEmpty ? _totalOverspend / _financeMembers.length : 0.0);
-  }
+  double get _overspendPerMember => _getCycleSummary().overspendPerMember;
 
   Map<String, double> _getCategoryBreakdown() {
     final Map<String, double> map = {};
@@ -475,6 +475,8 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
             openingCleared: c.openingCleared,
             netAmountToPay: c.netAmountToPay,
             isPaid: c.isPaid,
+            activeDays: c.activeDays,
+            totalDaysInMonth: c.totalDaysInMonth,
           ),
         )
         .toList();
@@ -1111,7 +1113,10 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
     buffer.writeln('Hi ${status.member.name} 👋,');
     buffer.writeln('');
     buffer.writeln('💳 *MAXWIN 104 - Payment Statement ($monthName)*');
-    buffer.writeln('• Equal Overspend Share: ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)}');
+    final dayNote = (status.totalDaysInMonth > 0 && status.activeDays < status.totalDaysInMonth)
+        ? ' (${status.activeDays}/${status.totalDaysInMonth} days)'
+        : '';
+    buffer.writeln('• Overspend Share$dayNote: ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)}');
     if (status.outOfPocketPaid > 0) {
       buffer.writeln('• Out-of-Pocket Paid: ${_settings.currency} ${status.outOfPocketPaid.toStringAsFixed(2)}');
     }
@@ -1187,7 +1192,12 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Equal Share: ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)}', style: const TextStyle(fontSize: 12)),
+                        Text(
+                          (status.totalDaysInMonth > 0 && status.activeDays < status.totalDaysInMonth)
+                              ? 'Mess Share (${status.activeDays}/${status.totalDaysInMonth} days): ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)}'
+                              : 'Equal Share: ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         if (status.outOfPocketPaid > 0)
                           Text('Out-of-Pocket Paid: ${_settings.currency} ${status.outOfPocketPaid.toStringAsFixed(2)}', style: const TextStyle(fontSize: 12, color: AppTheme.emeraldGreen)),
                         if (status.forwardedBalance.abs() > 0.01)
@@ -1730,7 +1740,8 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
       'totalBudget': _totalBudget,
       'totalSpent': _totalSpentMonth,
       'totalOverspend': _totalOverspend,
-      'sharePerMember': _overspendPerMember,
+      'sharePerMember': closedSummary.overspendPerMember,
+      'memberShares': {for (final c in closedSummary.memberCalculations) c.member.id: c.overspendShare},
       'forwardedToNext': nextForwarded,
       if (openingSnapshot.isNotEmpty) 'openingBalances': openingSnapshot,
       'archivedBy': _currentMember?.name ?? 'Admin',
@@ -1905,7 +1916,10 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Equal Share: ${_settings.currency} ${currentStatus.overspendShare.toStringAsFixed(2)}',
+                                (currentStatus.totalDaysInMonth > 0 &&
+                                        currentStatus.activeDays < currentStatus.totalDaysInMonth)
+                                    ? 'Mess Share (${currentStatus.activeDays}/${currentStatus.totalDaysInMonth} days): ${_settings.currency} ${currentStatus.overspendShare.toStringAsFixed(2)}'
+                                    : 'Equal Share: ${_settings.currency} ${currentStatus.overspendShare.toStringAsFixed(2)}',
                                 style: const TextStyle(fontSize: 12, color: AppTheme.mutedSlate),
                               ),
                               if (currentStatus.outOfPocketPaid > 0)
@@ -4486,14 +4500,40 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      status.member.name,
-                                      style: TextStyle(
-                                        fontFamily: 'Inter',
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
-                                      ),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 3,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          status.member.name,
+                                          style: TextStyle(
+                                            fontFamily: 'Inter',
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
+                                          ),
+                                        ),
+                                        if (status.totalDaysInMonth > 0 && status.activeDays < status.totalDaysInMonth)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(
+                                              color: AppTheme.brightOrange.withOpacity(0.15),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(color: AppTheme.brightOrange.withOpacity(0.4)),
+                                            ),
+                                            child: Text(
+                                              status.activeDays == 0
+                                                  ? '🏖️ 0/${status.totalDaysInMonth}d'
+                                                  : '🏖️ ${status.activeDays}/${status.totalDaysInMonth}d',
+                                              style: const TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppTheme.brightOrange,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                     if (status.outOfPocketPaid > 0)
                                       Text(
@@ -4506,12 +4546,19 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                                           fontWeight: FontWeight.w500,
                                         ),
                                       ),
-                                    if (status.isOngoingCycle && status.overspendShare > 0.01)
+                                    if ((status.isOngoingCycle && status.overspendShare > 0.01) ||
+                                        (status.totalDaysInMonth > 0 &&
+                                            status.activeDays < status.totalDaysInMonth &&
+                                            status.overspendShare > 0.01))
                                       Text(
-                                        '${status.monthKey} est. overspend share: ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)} (After month end)',
-                                        style: const TextStyle(
+                                        (status.totalDaysInMonth > 0 && status.activeDays < status.totalDaysInMonth)
+                                            ? '${status.monthKey} mess share (${status.activeDays}/${status.totalDaysInMonth} days): ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)}${status.isOngoingCycle ? " (After month end)" : ""}'
+                                            : '${status.monthKey} est. overspend share: ${_settings.currency} ${status.overspendShare.toStringAsFixed(2)} (After month end)',
+                                        style: TextStyle(
                                           fontSize: 10.5,
-                                          color: AppTheme.mutedSlate,
+                                          color: (status.totalDaysInMonth > 0 && status.activeDays < status.totalDaysInMonth)
+                                              ? AppTheme.brightOrange
+                                              : AppTheme.mutedSlate,
                                           fontWeight: FontWeight.w500,
                                         ),
                                       ),

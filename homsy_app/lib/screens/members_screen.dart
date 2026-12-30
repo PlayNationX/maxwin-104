@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/whatsapp_helper.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/member_photo_editor.dart';
+import '../widgets/member_vacation_dialog.dart';
 import '../widgets/universal_image.dart';
 
 class MembersScreen extends StatefulWidget {
@@ -136,6 +137,8 @@ class _MembersScreenState extends State<MembersScreen> {
     int chosenColor = existing?.colorValue ?? _availableColors[_members.length % _availableColors.length];
     String? chosenPhotoPath = existing?.photoPath;
     bool chosenVacation = existing?.isOnVacation ?? false;
+    DateTime chosenVacationStart =
+        DateTime.tryParse(existing?.vacationStartDate ?? '') ?? DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
 
     final isDark = AppTheme.isDark(context);
 
@@ -466,6 +469,51 @@ class _MembersScreenState extends State<MembersScreen> {
                           ),
                         ],
                       ),
+                      if (chosenVacation) ...[
+                        const SizedBox(height: 6),
+                        InkWell(
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: chosenVacationStart,
+                              firstDate: DateTime(2025, 1, 1),
+                              lastDate: DateTime.now().add(const Duration(days: 60)),
+                            );
+                            if (picked != null) {
+                              setModalState(() {
+                                chosenVacationStart = DateTime(picked.year, picked.month, picked.day);
+                              });
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppTheme.brightOrange.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppTheme.brightOrange.withOpacity(0.4)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Leave Date: ${MemberVacationDialog.formatKey(chosenVacationStart)}',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.brightOrange),
+                                ),
+                                const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.edit_calendar_rounded, size: 15, color: AppTheme.brightOrange),
+                                    SizedBox(width: 4),
+                                    Text('Select Date', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.brightOrange)),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       ],
 
@@ -627,6 +675,24 @@ class _MembersScreenState extends State<MembersScreen> {
                                 ? 0.0
                                 : (rawBal == 0.0 ? 0.0 : (isPositiveDebt ? rawBal.abs() : -rawBal.abs()));
 
+                            final nowKey = MemberVacationDialog.formatKey(DateTime.now());
+                            final effectiveVac = !isViewerRole && chosenVacation;
+                            final updatedHistory = List<Map<String, String>>.from(existing?.vacationHistory ?? const []);
+                            String? effectiveStart = existing?.vacationStartDate;
+                            String? effectiveEnd = existing?.vacationEndDate;
+                            if (effectiveVac) {
+                              effectiveStart = MemberVacationDialog.formatKey(chosenVacationStart);
+                              effectiveEnd = null;
+                            } else if ((existing?.isOnVacation ?? false) && effectiveStart != null && effectiveStart.isNotEmpty) {
+                              effectiveEnd = nowKey;
+                              final sDt = DateTime.tryParse(effectiveStart);
+                              final nowDt = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+                              if (sDt != null && nowDt.isAfter(DateTime(sDt.year, sDt.month, sDt.day))) {
+                                updatedHistory.removeWhere((h) => h['start'] == effectiveStart);
+                                updatedHistory.add({'start': effectiveStart, 'end': effectiveEnd});
+                              }
+                            }
+
                             final member = Member(
                               id: existing?.id ?? const Uuid().v4(),
                               name: name,
@@ -645,8 +711,12 @@ class _MembersScreenState extends State<MembersScreen> {
                               iban: ibanController.text.trim().isNotEmpty ? ibanController.text.trim() : null,
                               aaniMobile: aaniController.text.trim().isNotEmpty ? aaniController.text.trim() : null,
                               phoneNumber: phone.isNotEmpty ? phone : null,
-                              isOnVacation: isViewerRole ? false : chosenVacation,
+                              isOnVacation: effectiveVac,
+                              vacationStartDate: effectiveStart,
+                              vacationEndDate: effectiveEnd,
+                              vacationHistory: updatedHistory,
                               outstandingBalance: computedBal,
+                              lastUpdated: DateTime.now().toUtc().toIso8601String(),
                             );
 
                             List<Member> updated;
@@ -858,14 +928,35 @@ class _MembersScreenState extends State<MembersScreen> {
                                   child: const Text('VIEWER', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.electricPurple)),
                                 ),
                               if (m.isOnVacation && !m.isViewer)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.brightOrange.withOpacity(0.15),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: AppTheme.brightOrange.withOpacity(0.35)),
+                                InkWell(
+                                  onTap: _isAdmin
+                                      ? () async {
+                                          final picked = await MemberVacationDialog.showStartDateDialog(
+                                            context,
+                                            member: m,
+                                            isEditingExisting: true,
+                                          );
+                                          if (picked != null) {
+                                            await widget.storage.updateMemberVacationStartDate(m.id, picked);
+                                            CloudSyncService().syncNow(widget.storage, pushFirst: true);
+                                            _load();
+                                          }
+                                        }
+                                      : null,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.brightOrange.withOpacity(0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: AppTheme.brightOrange.withOpacity(0.35)),
+                                    ),
+                                    child: Text(
+                                      m.vacationStartDate != null && m.vacationStartDate!.isNotEmpty
+                                          ? '🏖️ VACATION • From ${m.vacationStartDate}'
+                                          : '🏖️ VACATION',
+                                      style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.brightOrange),
+                                    ),
                                   ),
-                                  child: const Text('🏖️ VACATION', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.brightOrange)),
                                 ),
                             ],
                           ),
@@ -986,13 +1077,26 @@ class _MembersScreenState extends State<MembersScreen> {
                             onPressed: () async {
                               final messenger = ScaffoldMessenger.of(context);
                               final isNowVacation = !m.isOnVacation;
-                              await widget.storage.setMemberVacation(m.id, isNowVacation);
+                              final DateTime? chosenDate = isNowVacation
+                                  ? await MemberVacationDialog.showStartDateDialog(this.context, member: m)
+                                  : await MemberVacationDialog.showReturnDateDialog(this.context, member: m);
+                              if (chosenDate == null || !mounted) return;
+                              await widget.storage.setMemberVacation(
+                                m.id,
+                                isNowVacation,
+                                vacationDate: chosenDate,
+                              );
                               CloudSyncService().syncNow(widget.storage, pushFirst: true);
                               _load();
                               if (mounted) {
+                                final dStr = MemberVacationDialog.formatKey(chosenDate);
                                 messenger.showSnackBar(
                                   SnackBar(
-                                    content: Text(isNowVacation ? '🏖️ ${m.name} is now on Vacation!' : '✅ ${m.name} returned from vacation!'),
+                                    content: Text(
+                                      isNowVacation
+                                          ? '🏖️ ${m.name} marked on Vacation from $dStr!'
+                                          : '✅ ${m.name} returned on $dStr!',
+                                    ),
                                     backgroundColor: isNowVacation ? AppTheme.brightOrange : AppTheme.brightGreen,
                                     behavior: SnackBarBehavior.floating,
                                   ),

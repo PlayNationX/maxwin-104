@@ -726,13 +726,15 @@ class StorageService extends ChangeNotifier {
   }
 
   int getGasLifespanDays() {
-    return _prefs.getInt(_keyGasLifespanDays) ?? getSettings().gasAlertDaysThreshold;
+    final raw = _prefs.getInt(_keyGasLifespanDays) ?? getSettings().gasAlertDaysThreshold;
+    return raw.clamp(10, 20);
   }
 
   Future<void> setGasLifespanDays(int days) async {
-    await _prefs.setInt(_keyGasLifespanDays, days);
+    final clamped = days.clamp(10, 20);
+    await _prefs.setInt(_keyGasLifespanDays, clamped);
     final settings = getSettings();
-    await saveSettings(settings.copyWith(gasAlertDaysThreshold: days));
+    await saveSettings(settings.copyWith(gasAlertDaysThreshold: clamped));
     notifyListeners();
   }
 
@@ -1416,14 +1418,61 @@ class StorageService extends ChangeNotifier {
     await saveSettings(updated);
   }
 
-  // --- Requirement 18: Vacation Mode Toggle ---
-  Future<void> setMemberVacation(String memberId, bool isOnVacation) async {
+  // --- Requirement 18: Vacation Mode Toggle (with Start/Return Date & Past-Date Support) ---
+  Future<void> setMemberVacation(
+    String memberId,
+    bool isOnVacation, {
+    DateTime? vacationDate,
+  }) async {
     final members = getMembers();
+    final refDate = vacationDate ?? DateTime.now();
+    final normalized = DateTime(refDate.year, refDate.month, refDate.day);
+    final dateKey = formatDateKey(normalized);
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
     final updated = members.map((m) {
-      if (m.id == memberId) {
-        return m.copyWith(isOnVacation: isOnVacation);
+      if (m.id != memberId) return m;
+      if (isOnVacation) {
+        return m.copyWith(
+          isOnVacation: true,
+          vacationStartDate: dateKey,
+          clearVacationEndDate: true,
+          lastUpdated: nowIso,
+        );
+      } else {
+        final history = List<Map<String, String>>.from(m.vacationHistory);
+        final startKey = m.vacationStartDate;
+        if (startKey != null && startKey.isNotEmpty) {
+          final startDt = DateTime.tryParse(startKey);
+          if (startDt != null && normalized.isAfter(DateTime(startDt.year, startDt.month, startDt.day))) {
+            history.removeWhere((h) => h['start'] == startKey);
+            history.add({'start': startKey, 'end': dateKey});
+          }
+        }
+        return m.copyWith(
+          isOnVacation: false,
+          vacationEndDate: dateKey,
+          vacationHistory: history,
+          lastUpdated: nowIso,
+        );
       }
-      return m;
+    }).toList();
+    await saveMembers(updated);
+  }
+
+  /// Updates an active vacationing member's start date (supports past date correction).
+  Future<void> updateMemberVacationStartDate(String memberId, DateTime startDate) async {
+    final members = getMembers();
+    final dateKey = formatDateKey(DateTime(startDate.year, startDate.month, startDate.day));
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final updated = members.map((m) {
+      if (m.id != memberId) return m;
+      return m.copyWith(
+        isOnVacation: true,
+        vacationStartDate: dateKey,
+        clearVacationEndDate: true,
+        lastUpdated: nowIso,
+      );
     }).toList();
     await saveMembers(updated);
   }

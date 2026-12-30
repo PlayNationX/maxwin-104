@@ -26,6 +26,7 @@ import 'package:homsy_app/utils/aisle_mapper.dart';
 import 'package:homsy_app/utils/whatsapp_helper.dart';
 import 'package:homsy_app/services/urgent_reminder_service.dart';
 import 'package:homsy_app/widgets/fridge_qr_poster_dialog.dart';
+import 'package:homsy_app/widgets/member_vacation_dialog.dart';
 import 'package:homsy_app/screens/catalogue_screen.dart';
 import 'package:homsy_app/screens/dashboard_screen.dart';
 import 'package:homsy_app/screens/members_screen.dart';
@@ -1729,5 +1730,169 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('THIS WEEK'), findsWidgets);
     expect(find.text('DONE'), findsWidgets);
+  });
+
+  testWidgets('Gas cylinder lifespan settings range from 10 to 20 days without Day-0 false warning', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+    await storage.saveMembers([
+      const Member(id: 'm1', name: 'SABITH', role: 'Admin', colorValue: 0xFF10B981),
+    ]);
+    await storage.setLoggedInMemberId('m1');
+
+    // Clamp & persist 10..20 range cleanly
+    await storage.setGasLifespanDays(12);
+    expect(storage.getGasLifespanDays(), 12);
+    expect(storage.getSettings().gasAlertDaysThreshold, 12);
+
+    await storage.setGasLifespanDays(8);
+    expect(storage.getGasLifespanDays(), 10);
+    await storage.setGasLifespanDays(30);
+    expect(storage.getGasLifespanDays(), 20);
+
+    // Verify SettingsScreen Gas Cylinder Lifespan slider uses 10..20 bounds
+    await storage.setGasLifespanDays(15);
+    await tester.pumpWidget(MaterialApp(home: SettingsScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final gasTile = find.text('Gas Cylinder Lifespan');
+    await tester.scrollUntilVisible(
+      gasTile,
+      300.0,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(gasTile, findsOneWidget);
+    await tester.tap(gasTile);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final sliderFinder = find.byWidgetPredicate((w) => w is Slider && w.min == 10.0 && w.max == 20.0);
+    expect(sliderFinder, findsOneWidget);
+
+    // Even with a 10-day cylinder bought today (10 days remaining), UrgentReminderService does NOT warn prematurely on Day 0
+    await storage.setGasLifespanDays(10);
+    final now = DateTime.now();
+    await storage.saveExpenses([
+      ExpenseItem(
+        id: 'gas1',
+        title: 'Gas Cylinder Refill',
+        amount: 55.0,
+        category: 'Cooking Gas',
+        date: DateTime(now.year, now.month, now.day),
+        monthKey: SettlementService.monthKeyForDate(now),
+        paymentMethod: 'Company Credit Card',
+        paidByMemberId: 'company',
+        splitMemberIds: const ['m1'],
+      ),
+    ]);
+    final alerts = UrgentReminderService.evaluateAlerts(storage, nowOverride: now);
+    expect(alerts.where((a) => a.actionType == 'gas'), isEmpty);
+  });
+
+  testWidgets('Vacation past-date selection & day-based pro-rata mess extra payment calculation', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+
+    // 1. Unit verify: Dec 2026 (31 days), ASLAM left on Dec 21 -> 20 active mess days!
+    const sabith = Member(id: 'm1', name: 'SABITH', role: 'Admin', colorValue: 0xFF10B981);
+    const aslam = Member(id: 'm2', name: 'ASLAM', role: 'Member', colorValue: 0xFF3B82F6);
+    await storage.saveMembers([sabith, aslam]);
+    await storage.setLoggedInMemberId('m1');
+
+    // Mark ASLAM on vacation with past date 2026-12-21
+    await storage.setMemberVacation('m2', true, vacationDate: DateTime(2026, 12, 21));
+    final membersAfterVac = storage.getMembers();
+    final updatedAslam = membersAfterVac.firstWhere((m) => m.id == 'm2');
+    expect(updatedAslam.isOnVacation, isTrue);
+    expect(updatedAslam.vacationStartDate, '2026-12-21');
+    expect(SettlementService.activeMessDaysInMonth(updatedAslam, '2026-12'), 20);
+    expect(SettlementService.activeMessDaysInMonth(sabith, '2026-12'), 31);
+
+    // Budget = 250 * 2 = 500, Total Spent = 910 => Overspend = 410 across 31 + 20 = 51 member-days
+    const settings = CompanySettings(allowancePerMember: 250.0);
+    final expenses = [
+      ExpenseItem(
+        id: 'e1',
+        title: 'Dec Groceries',
+        amount: 910.0,
+        category: 'Grocery',
+        date: DateTime(2026, 12, 15),
+        monthKey: '2026-12',
+        paymentMethod: 'Company Credit Card',
+        paidByMemberId: 'company',
+        splitMemberIds: const ['m1', 'm2'],
+      ),
+    ];
+
+    final decSummary = SettlementService.calculate(
+      targetMonthKey: '2026-12',
+      members: membersAfterVac,
+      settings: settings,
+      expenses: expenses,
+      extraBudgets: const [],
+      overspendPaymentsByMonth: const {},
+      customPaymentsByMonth: const {},
+      forwardedBalancesByMonth: const {},
+      memberPaymentHistory: const [],
+      archivedSettlements: const [],
+      openingClearedMemberIds: const {},
+      now: DateTime(2026, 12, 30),
+    );
+
+    final sabithCalc = decSummary.memberCalculations.firstWhere((c) => c.member.id == 'm1');
+    final aslamCalc = decSummary.memberCalculations.firstWhere((c) => c.member.id == 'm2');
+    expect(sabithCalc.activeDays, 31);
+    expect(aslamCalc.activeDays, 20);
+    expect(aslamCalc.overspendShare, closeTo(410.0 * 20 / 51, 0.02));
+    expect(sabithCalc.overspendShare, closeTo(410.0 * 31 / 51, 0.02));
+    expect(sabithCalc.overspendShare + aslamCalc.overspendShare, closeTo(410.0, 0.02));
+
+    // When ASLAM returns on Jan 10, 2027, Dec 2026 STILL retains 20/31 days and Jan 2027 has 22/31 days!
+    await storage.setMemberVacation('m2', false, vacationDate: DateTime(2027, 1, 10));
+    final returnedAslam = storage.getMembers().firstWhere((m) => m.id == 'm2');
+    expect(returnedAslam.isOnVacation, isFalse);
+    expect(SettlementService.activeMessDaysInMonth(returnedAslam, '2026-12'), 20);
+    expect(SettlementService.activeMessDaysInMonth(returnedAslam, '2027-01'), 22);
+
+    // 2. Widget verify: MemberVacationDialog shows Yesterday/Pick Past Date and returns selected date
+    DateTime? pickedVacDate;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  pickedVacDate = await MemberVacationDialog.showStartDateDialog(
+                    ctx,
+                    member: sabith,
+                    initialDate: DateTime(2026, 12, 21),
+                  );
+                },
+                child: const Text('Open Vac Picker'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open Vac Picker'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Pick Past Date'), findsOneWidget);
+    expect(find.textContaining('20 / 31 days'), findsOneWidget);
+    await tester.tap(find.text('Set Vacation'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(pickedVacDate, DateTime(2026, 12, 21));
+
+    // 3. Widget verify: FinancesScreen Settlement tab displays pro-rata 20/31d badge
+    await storage.setMemberVacation('m2', true, vacationDate: DateTime(2026, 12, 21));
+    await storage.saveSettings(settings);
+    await storage.saveExpenses(expenses);
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: FinancesScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Settlement'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('🏖️ 20/31d'), findsOneWidget);
+    expect(find.textContaining('(20/31 days)'), findsOneWidget);
   });
 }
