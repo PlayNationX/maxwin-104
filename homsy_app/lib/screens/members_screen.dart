@@ -958,6 +958,19 @@ class _MembersScreenState extends State<MembersScreen> {
                                     ),
                                   ),
                                 ),
+                              if (!m.isOnVacation && !m.isViewer && m.vacationEndDate != null && m.vacationEndDate!.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.brightGreen.withOpacity(0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: AppTheme.brightGreen.withOpacity(0.35)),
+                                  ),
+                                  child: Text(
+                                    '✈️ Rejoined: ${m.vacationEndDate}',
+                                    style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.brightGreen),
+                                  ),
+                                ),
                             ],
                           ),
                           const SizedBox(height: 2),
@@ -1095,7 +1108,7 @@ class _MembersScreenState extends State<MembersScreen> {
                                     content: Text(
                                       isNowVacation
                                           ? '🏖️ ${m.name} marked on Vacation from $dStr!'
-                                          : '✅ ${m.name} returned on $dStr!',
+                                          : '✈️ ${m.name} rejoined on $dStr (Logged)!',
                                     ),
                                     backgroundColor: isNowVacation ? AppTheme.brightOrange : AppTheme.brightGreen,
                                     behavior: SnackBarBehavior.floating,

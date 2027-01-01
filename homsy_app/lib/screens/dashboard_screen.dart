@@ -1320,9 +1320,10 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
     final totalExtra = widget.storage.getTotalExtraBudget(monthKey);
     final billableMembers = _members.where((m) => !m.isViewer).toList();
+    final budgetMemberCount = SettlementService.budgetMemberCountForMonth(_members, monthKey);
     final activeBillable = billableMembers.where((m) => !m.isOnVacation).length;
     final splitDivisor = activeBillable > 0 ? activeBillable : (billableMembers.isNotEmpty ? billableMembers.length : 1);
-    final totalBudget = (_settings.allowancePerMember * billableMembers.length) + totalExtra;
+    final totalBudget = (_settings.allowancePerMember * budgetMemberCount) + totalExtra;
 
     final monthExpenses = _expenses
         .where((e) => SettlementService.monthKeyForDate(e.date) == monthKey && !e.isSettled)

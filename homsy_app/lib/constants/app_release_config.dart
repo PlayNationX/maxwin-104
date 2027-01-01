@@ -1,9 +1,9 @@
 class AppReleaseConfig {
   /// Semantic version matching pubspec.yaml (keep both in sync on each release).
-  static const String currentVersionName = '1.0.9';
+  static const String currentVersionName = '1.0.10';
 
   /// Integer build/versionCode matching the `+N` suffix in pubspec.yaml.
-  static const int currentBuildNumber = 7;
+  static const int currentBuildNumber = 8;
 
   /// Baked-in default GitHub repository (`owner/repo`).
   /// Can also be overridden anytime in Settings -> App Updates & APK Download.

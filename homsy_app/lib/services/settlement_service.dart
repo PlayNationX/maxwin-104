@@ -140,20 +140,7 @@ class SettlementService {
     return 30;
   }
 
-  /// Counts how many calendar days in [monthKey] member [m] used the mess
-  /// (i.e. NOT inside any vacation interval `[start, end)`).
-  ///
-  /// Example: went on vacation `2026-12-21` -> days Dec 1..20 are active (20 days),
-  /// Dec 21..31 are vacation days (0 mess charge).
-  static int activeMessDaysInMonth(Member m, String monthKey) {
-    if (m.isViewer) return 0;
-    final parts = monthKey.split('-');
-    if (parts.length != 2) return m.isOnVacation ? 0 : 30;
-    final y = int.tryParse(parts[0]);
-    final mo = int.tryParse(parts[1]);
-    if (y == null || mo == null || mo < 1 || mo > 12) return m.isOnVacation ? 0 : 30;
-
-    final totalDays = DateTime(y, mo + 1, 0).day;
+  static List<({DateTime start, DateTime? end})> _vacationIntervalsForMember(Member m) {
     final intervals = <({DateTime start, DateTime? end})>[];
 
     for (final h in m.vacationHistory) {
@@ -179,6 +166,24 @@ class SettlementService {
         ));
       }
     }
+    return intervals;
+  }
+
+  /// Counts how many calendar days in [monthKey] member [m] used the mess
+  /// (i.e. NOT inside any vacation interval `[start, end)`).
+  ///
+  /// Example: went on vacation `2026-12-21` -> days Dec 1..20 are active (20 days),
+  /// Dec 21..31 are vacation days (0 mess charge).
+  static int activeMessDaysInMonth(Member m, String monthKey) {
+    if (m.isViewer) return 0;
+    final parts = monthKey.split('-');
+    if (parts.length != 2) return m.isOnVacation ? 0 : 30;
+    final y = int.tryParse(parts[0]);
+    final mo = int.tryParse(parts[1]);
+    if (y == null || mo == null || mo < 1 || mo > 12) return m.isOnVacation ? 0 : 30;
+
+    final totalDays = DateTime(y, mo + 1, 0).day;
+    final intervals = _vacationIntervalsForMember(m);
 
     if (intervals.isEmpty) {
       return m.isOnVacation ? 0 : totalDays;
@@ -199,6 +204,30 @@ class SettlementService {
       if (!onLeaveToday) activeCount++;
     }
     return activeCount;
+  }
+
+  /// Whether [m] is included in the company mess allowance budget for [monthKey]:
+  /// - In the month a member *starts* vacation (e.g. leaves Dec 21), the ongoing month
+  ///   keeps the full budget (`true`).
+  /// - In any subsequent month where they are away for the entire month (still hasn't
+  ///   returned / 0 active days, and didn't start vacation in [monthKey]), their budget
+  ///   allowance is reduced (`false`) until the month they return (`activeDays > 0`).
+  static bool isMemberIncludedInMonthBudget(Member m, String monthKey) {
+    if (m.isViewer) return false;
+    final activeDays = activeMessDaysInMonth(m, monthKey);
+    if (activeDays > 0) return true;
+
+    final intervals = _vacationIntervalsForMember(m);
+    for (final iv in intervals) {
+      if (monthKeyForDate(iv.start) == monthKey) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static int budgetMemberCountForMonth(List<Member> members, String monthKey) {
+    return members.where((m) => isMemberIncludedInMonthBudget(m, monthKey)).length;
   }
 
   static bool isCycleClosed({
@@ -317,7 +346,8 @@ class SettlementService {
       final compCard = mExps.where((e) => e.isCompanyCard).fold(0.0, (s, e) => s + e.amount);
       final oopTotal = mExps.where((e) => !e.isCompanyCard).fold(0.0, (s, e) => s + e.amount);
       final totalSpent = compCard + oopTotal;
-      final baseBudget = settings.allowancePerMember * participantMembers.length;
+      final budgetCount = budgetMemberCountForMonth(members, mk);
+      final baseBudget = settings.allowancePerMember * budgetCount;
       final extra = extraByMonth[mk] ?? 0.0;
       final totalBudget = baseBudget + extra;
       final totalOverspend = totalSpent > totalBudget ? (totalSpent - totalBudget) : 0.0;

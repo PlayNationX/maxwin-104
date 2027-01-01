@@ -152,10 +152,10 @@ class MemberVacationDialog {
                       ),
                       child: Text(
                         activeDaysBeforeVacation == 0
-                            ? '🍽️ $monthLabel mess used: 0 / $daysInMonth days (Full-month vacation = 0 extra share)'
+                            ? '🍽️ $monthLabel mess used: 0 / $daysInMonth days.\nOngoing $monthLabel budget stays unchanged; next month reduces until return.'
                             : '🍽️ $monthLabel mess used: $activeDaysBeforeVacation / $daysInMonth days '
                               '(${DateFormat('MMM').format(selectedDate)} 1 – ${selectedDate.day - 1}).\n'
-                              'Extra payment is calculated strictly for $activeDaysBeforeVacation days.',
+                              'Ongoing $monthLabel budget stays same; next month reduces until return.',
                         style: const TextStyle(fontSize: 11, color: AppTheme.brightCyan, fontWeight: FontWeight.w600, height: 1.35),
                       ),
                     ),
@@ -222,7 +222,7 @@ class MemberVacationDialog {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'End Vacation (${member.name})',
+                      'Log Rejoining Date (${member.name})',
                       style: TextStyle(
                         fontFamily: 'Poppins',
                         fontWeight: FontWeight.bold,
@@ -240,8 +240,8 @@ class MemberVacationDialog {
                   children: [
                     Text(
                       member.vacationStartDate != null
-                          ? 'Left on ${member.vacationStartDate}. Pick the date they returned to the mess (you can pick a past date):'
-                          : 'Pick the date they returned to accommodation / mess:',
+                          ? 'Left on ${member.vacationStartDate}. Pick the rejoining date when ${member.name} came back (you can pick a past date):'
+                          : 'Pick the rejoining date when ${member.name} came back:',
                       style: const TextStyle(fontSize: 12, color: AppTheme.mutedSlate),
                     ),
                     const SizedBox(height: 12),
@@ -264,7 +264,7 @@ class MemberVacationDialog {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text('Return Date', style: TextStyle(fontSize: 10.5, color: AppTheme.mutedSlate)),
+                                  const Text('Rejoining Date', style: TextStyle(fontSize: 10.5, color: AppTheme.mutedSlate)),
                                   Text(
                                     DateFormat('EEE, dd MMM yyyy').format(selectedDate),
                                     style: TextStyle(
@@ -302,6 +302,20 @@ class MemberVacationDialog {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.brightGreen.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.brightGreen.withOpacity(0.35)),
+                      ),
+                      child: Text(
+                        '✅ Rejoining on ${DateFormat('dd MMM yyyy').format(selectedDate)} will be logged, duties resume, and ${DateFormat('MMM yyyy').format(selectedDate)} budget includes ${member.name}.',
+                        style: const TextStyle(fontSize: 11, color: AppTheme.brightGreen, fontWeight: FontWeight.w600, height: 1.35),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -317,7 +331,7 @@ class MemberVacationDialog {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   icon: const Icon(Icons.check_rounded, size: 17),
-                  label: const Text('End Vacation', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: const Text('Confirm Rejoin', style: TextStyle(fontWeight: FontWeight.bold)),
                   onPressed: () => Navigator.pop(dCtx, selectedDate),
                 ),
               ],

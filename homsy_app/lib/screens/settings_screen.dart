@@ -10,6 +10,7 @@ import '../services/storage_service.dart';
 import '../services/audio_service.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/rotation_service.dart';
+import '../services/settlement_service.dart';
 import '../services/app_update_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/whatsapp_helper.dart';
@@ -3473,6 +3474,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   );
                 }),
+                ...() {
+                  final logs = <({String name, String start, String? end})>[];
+                  for (final m in _members.where((x) => !x.isViewer)) {
+                    for (final h in m.vacationHistory) {
+                      final s = h['start'] ?? '';
+                      final e = h['end'];
+                      if (s.isNotEmpty) {
+                        logs.add((name: m.name, start: s, end: e));
+                      }
+                    }
+                    if (m.isOnVacation && m.vacationStartDate != null && m.vacationStartDate!.isNotEmpty) {
+                      logs.add((name: m.name, start: m.vacationStartDate!, end: null));
+                    }
+                  }
+                  if (logs.isEmpty) return const <Widget>[];
+                  logs.sort((a, b) => (b.end ?? b.start).compareTo(a.end ?? a.start));
+                  return <Widget>[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Vacation & Rejoining Log',
+                      style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 12.5, color: AppTheme.brightCyan),
+                    ),
+                    const SizedBox(height: 6),
+                    ...logs.take(12).map((entry) => Container(
+                          margin: const EdgeInsets.only(bottom: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF14131B) : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: (entry.end == null ? AppTheme.brightOrange : AppTheme.brightGreen).withOpacity(0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                entry.end == null ? Icons.flight_takeoff_rounded : Icons.flight_land_rounded,
+                                size: 15,
+                                color: entry.end == null ? AppTheme.brightOrange : AppTheme.brightGreen,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  entry.end == null
+                                      ? '${entry.name}: On Leave since ${entry.start}'
+                                      : '${entry.name}: Left ${entry.start} → Rejoined ${entry.end}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )),
+                  ];
+                }(),
               ],
             ),
           ),
@@ -3691,9 +3750,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     }
                                   },
                                   child: Text(
-                                    'Since ${m.vacationStartDate ?? "Today"} • Tap to change date',
+                                    'Left: ${m.vacationStartDate ?? "Today"} • Tap to change date',
                                     style: const TextStyle(fontSize: 10.5, color: AppTheme.brightOrange, fontWeight: FontWeight.w600),
                                   ),
+                                )
+                              else if (m.vacationEndDate != null && m.vacationEndDate!.isNotEmpty)
+                                Text(
+                                  m.vacationStartDate != null && m.vacationStartDate!.isNotEmpty
+                                      ? 'Left: ${m.vacationStartDate} • Rejoined: ${m.vacationEndDate}'
+                                      : 'Rejoined: ${m.vacationEndDate}',
+                                  style: const TextStyle(fontSize: 10.5, color: AppTheme.brightGreen, fontWeight: FontWeight.w600),
                                 ),
                             ],
                           ),
@@ -3731,6 +3797,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   );
                 }),
+                ...() {
+                  final logs = <({String name, String start, String? end})>[];
+                  for (final m in _members.where((x) => !x.isViewer)) {
+                    for (final h in m.vacationHistory) {
+                      final s = h['start'] ?? '';
+                      final e = h['end'];
+                      if (s.isNotEmpty) {
+                        logs.add((name: m.name, start: s, end: e));
+                      }
+                    }
+                    if (m.isOnVacation && m.vacationStartDate != null && m.vacationStartDate!.isNotEmpty) {
+                      logs.add((name: m.name, start: m.vacationStartDate!, end: null));
+                    }
+                  }
+                  if (logs.isEmpty) return const <Widget>[];
+                  logs.sort((a, b) => (b.end ?? b.start).compareTo(a.end ?? a.start));
+                  return <Widget>[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Vacation & Rejoining Log',
+                      style: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.bold, fontSize: 12.5, color: AppTheme.brightCyan),
+                    ),
+                    const SizedBox(height: 6),
+                    ...logs.take(12).map((entry) => Container(
+                          margin: const EdgeInsets.only(bottom: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: isDark ? const Color(0xFF14131B) : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: (entry.end == null ? AppTheme.brightOrange : AppTheme.brightGreen).withOpacity(0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                entry.end == null ? Icons.flight_takeoff_rounded : Icons.flight_land_rounded,
+                                size: 15,
+                                color: entry.end == null ? AppTheme.brightOrange : AppTheme.brightGreen,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  entry.end == null
+                                      ? '${entry.name}: On Leave since ${entry.start}'
+                                      : '${entry.name}: Left ${entry.start} → Rejoined ${entry.end}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? AppTheme.crispWhite : AppTheme.lightTextDark,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )),
+                  ];
+                }(),
               ],
             ),
           ),
@@ -3903,7 +4027,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 _buildInfoRow('Company Name:', _settings.companyName),
                 _buildInfoRow('Monthly Allowance / Person:', '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)}'),
-                _buildInfoRow('Total Company Budget:', '${_settings.currency} ${(_settings.allowancePerMember * _members.where((m) => !m.isViewer).length).toStringAsFixed(0)}'),
+                _buildInfoRow(
+                  'Total Company Budget:',
+                  '${_settings.currency} ${(_settings.allowancePerMember * SettlementService.budgetMemberCountForMonth(_members, SettlementService.monthKeyForDate(DateTime.now()))).toStringAsFixed(0)}',
+                ),
                 _buildInfoRow('Beneficiary (Repayment Holder):', _settings.companyBankHolder),
                 _buildInfoRow('UAE IBAN:', _settings.companyBankIban),
                 _buildInfoRow('AANI Mobile:', _settings.companyBankAani),

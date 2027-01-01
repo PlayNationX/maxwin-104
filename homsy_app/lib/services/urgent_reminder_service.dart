@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/rotation_service.dart';
+import '../services/settlement_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
@@ -82,9 +83,7 @@ class UrgentReminderService {
     }
 
     // 4. Budget Variance Alert (>= 75% or >= 90%)
-    final billable = members.where((m) => !m.isViewer).toList();
-    final activeCount = billable.where((m) => !m.isOnVacation).length;
-    final effectiveCount = activeCount > 0 ? activeCount : billable.length;
+    final effectiveCount = SettlementService.budgetMemberCountForMonth(members, monthKey);
     final baseBudget = effectiveCount * settings.allowancePerMember;
     final extraBudget = storage.getTotalExtraBudget(monthKey);
     final totalBudget = baseBudget + extraBudget;

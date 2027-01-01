@@ -400,7 +400,8 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
   }
 
   List<Member> get _financeMembers => _members.where((m) => !m.isViewer).toList();
-  double get _baseBudget => _settings.allowancePerMember * _financeMembers.length;
+  int get _budgetMemberCount => SettlementService.budgetMemberCountForMonth(_members, _selectedMonthKey);
+  double get _baseBudget => _settings.allowancePerMember * _budgetMemberCount;
   double get _extraBudget => widget.storage.getTotalExtraBudget(_selectedMonthKey);
   double get _totalBudget => _baseBudget + _extraBudget;
 
@@ -3097,7 +3098,8 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
       final spent = _expenses
           .where((e) => SettlementService.monthKeyForDate(e.date) == key)
           .fold(0.0, (sum, e) => sum + e.amount);
-      final budgetForMonth = _baseBudget + widget.storage.getTotalExtraBudget(key);
+      final monthBudgetCount = SettlementService.budgetMemberCountForMonth(_members, key);
+      final budgetForMonth = (_settings.allowancePerMember * monthBudgetCount) + widget.storage.getTotalExtraBudget(key);
       return {
         'key': key,
         'month': DateFormat('MMM').format(m),
@@ -3672,9 +3674,13 @@ class FinancesScreenState extends State<FinancesScreen> with TickerProviderState
                                   ),
                                 ),
                                 Text(
-                                  _extraBudget > 0
-                                      ? '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × ${_financeMembers.length} members + ${_settings.currency} ${_extraBudget.toStringAsFixed(0)} extra'
-                                      : '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × ${_financeMembers.length} members',
+                                  () {
+                                    final vacCount = _financeMembers.length - _budgetMemberCount;
+                                    final vacNote = vacCount > 0 ? ' ($vacCount on vacation)' : '';
+                                    return _extraBudget > 0
+                                        ? '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × $_budgetMemberCount members$vacNote + ${_settings.currency} ${_extraBudget.toStringAsFixed(0)} extra'
+                                        : '${_settings.currency} ${_settings.allowancePerMember.toStringAsFixed(0)} × $_budgetMemberCount members$vacNote';
+                                  }(),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontSize: 12, color: AppTheme.mutedSlate),

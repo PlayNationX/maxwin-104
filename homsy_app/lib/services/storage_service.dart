@@ -1444,10 +1444,12 @@ class StorageService extends ChangeNotifier {
         final startKey = m.vacationStartDate;
         if (startKey != null && startKey.isNotEmpty) {
           final startDt = DateTime.tryParse(startKey);
-          if (startDt != null && normalized.isAfter(DateTime(startDt.year, startDt.month, startDt.day))) {
+          if (startDt != null && !normalized.isBefore(DateTime(startDt.year, startDt.month, startDt.day))) {
             history.removeWhere((h) => h['start'] == startKey);
             history.add({'start': startKey, 'end': dateKey});
           }
+        } else {
+          history.add({'start': dateKey, 'end': dateKey});
         }
         return m.copyWith(
           isOnVacation: false,

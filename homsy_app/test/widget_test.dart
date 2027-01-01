@@ -1883,16 +1883,112 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(pickedVacDate, DateTime(2026, 12, 21));
 
-    // 3. Widget verify: FinancesScreen Settlement tab displays pro-rata 20/31d badge
-    await storage.setMemberVacation('m2', true, vacationDate: DateTime(2026, 12, 21));
+    // 3. Widget verify: FinancesScreen Settlement tab displays pro-rata badge for single ongoing-month vacation
+    await storage.saveMembers([sabith, aslam]);
+    final curNow = DateTime.now();
+    final curMonthKey = SettlementService.monthKeyForDate(curNow);
+    final curDaysInMonth = SettlementService.daysInMonthKey(curMonthKey);
+    await storage.setMemberVacation('m2', true, vacationDate: DateTime(curNow.year, curNow.month, 21));
     await storage.saveSettings(settings);
-    await storage.saveExpenses(expenses);
+    await storage.saveExpenses([
+      ExpenseItem(
+        id: 'e_cur',
+        title: 'Current Month Groceries',
+        amount: 910.0,
+        category: 'Grocery',
+        date: DateTime(curNow.year, curNow.month, 10),
+        monthKey: curMonthKey,
+        paymentMethod: 'Company Credit Card',
+        paidByMemberId: 'company',
+        splitMemberIds: const ['m1', 'm2'],
+      ),
+    ]);
     await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: FinancesScreen(storage: storage)));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Settlement'));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('🏖️ 20/31d'), findsOneWidget);
-    expect(find.textContaining('(20/31 days)'), findsOneWidget);
+    expect(find.text('🏖️ 20/${curDaysInMonth}d'), findsOneWidget);
+    expect(find.textContaining('(20/$curDaysInMonth days)'), findsOneWidget);
+  });
+
+  testWidgets('Vacation keeps ongoing month budget same, reduces next month until rejoin, and logs rejoining date', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await StorageService.init();
+    const sabith = Member(id: 'm1', name: 'SABITH', role: 'Admin', colorValue: 0xFF10B981);
+    const aslam = Member(id: 'm2', name: 'ASLAM', role: 'Member', colorValue: 0xFF3B82F6);
+    await storage.saveMembers([sabith, aslam]);
+    await storage.setLoggedInMemberId('m1');
+    const settings = CompanySettings(allowancePerMember: 250.0);
+    await storage.saveSettings(settings);
+
+    // 1. ASLAM goes on vacation on Dec 21, 2026
+    await storage.setMemberVacation('m2', true, vacationDate: DateTime(2026, 12, 21));
+    final membersAway = storage.getMembers();
+
+    // Ongoing month (Dec 2026): budget stays FULL (250 * 2 = 500)
+    expect(SettlementService.budgetMemberCountForMonth(membersAway, '2026-12'), 2);
+    final decSummary = SettlementService.calculate(
+      targetMonthKey: '2026-12',
+      members: membersAway,
+      settings: settings,
+      expenses: const [],
+      extraBudgets: const [],
+      overspendPaymentsByMonth: const {},
+      customPaymentsByMonth: const {},
+      forwardedBalancesByMonth: const {},
+      memberPaymentHistory: const [],
+      archivedSettlements: const [],
+      openingClearedMemberIds: const {},
+      now: DateTime(2026, 12, 28),
+    );
+    expect(decSummary.totalBudget, closeTo(500.0, 0.01));
+
+    // Next month (Jan 2027) while still away: budget REDUCED by ASLAM's allowance (250 * 1 = 250)
+    expect(SettlementService.budgetMemberCountForMonth(membersAway, '2027-01'), 1);
+    final janSummaryAway = SettlementService.calculate(
+      targetMonthKey: '2027-01',
+      members: membersAway,
+      settings: settings,
+      expenses: const [],
+      extraBudgets: const [],
+      overspendPaymentsByMonth: const {},
+      customPaymentsByMonth: const {},
+      forwardedBalancesByMonth: const {},
+      memberPaymentHistory: const [],
+      archivedSettlements: const [],
+      openingClearedMemberIds: const {},
+      now: DateTime(2027, 1, 15),
+    );
+    expect(janSummaryAway.totalBudget, closeTo(250.0, 0.01));
+
+    // Feb 2027 while STILL away: remains reduced (250 * 1 = 250)
+    expect(SettlementService.budgetMemberCountForMonth(membersAway, '2027-02'), 1);
+
+    // 2. ASLAM comes back on Feb 5, 2027 -> Rejoining Date logged & Feb budget restored
+    await storage.setMemberVacation('m2', false, vacationDate: DateTime(2027, 2, 5));
+    final membersReturned = storage.getMembers();
+    final returnedAslam = membersReturned.firstWhere((m) => m.id == 'm2');
+    expect(returnedAslam.isOnVacation, isFalse);
+    expect(returnedAslam.vacationEndDate, '2027-02-05');
+    expect(returnedAslam.vacationHistory.any((h) => h['start'] == '2026-12-21' && h['end'] == '2027-02-05'), isTrue);
+
+    // Jan 2027 stays reduced (250), Feb 2027 restores to full (500)
+    expect(SettlementService.budgetMemberCountForMonth(membersReturned, '2027-01'), 1);
+    expect(SettlementService.budgetMemberCountForMonth(membersReturned, '2027-02'), 2);
+
+    // 3. UI verify: MembersScreen shows Rejoined badge and SettingsScreen Vacation Manager logs the rejoining entry
+    await tester.pumpWidget(MaterialApp(home: MembersScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('✈️ Rejoined: 2027-02-05'), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: SettingsScreen(storage: storage)));
+    await tester.pump(const Duration(milliseconds: 400));
+    final vacHeader = find.text('Vacation Mode Manager');
+    await tester.scrollUntilVisible(vacHeader, 300.0, scrollable: find.byType(Scrollable).first);
+    await tester.tap(vacHeader);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Vacation & Rejoining Log'), findsOneWidget);
+    expect(find.textContaining('ASLAM: Left 2026-12-21 → Rejoined 2027-02-05'), findsOneWidget);
   });
 }
